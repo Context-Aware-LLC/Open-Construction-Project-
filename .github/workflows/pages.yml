@@ -1,0 +1,35 @@
+# Publishes apps/web as the shared consent page that installs point their
+# sign-in at (docs/AGENT-CONNECT.md). The consent page doubles as 404.html, so
+# any /s/<host>/<key>/oauth/consent path opens it. Skips while Pages is off.
+name: Web pages
+on:
+  push:
+    branches: [main]
+    paths: ['apps/web/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    if: github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the site
+        run: |
+          mkdir -p site
+          cp -r apps/web/index.html apps/web/oauth site/
+          cp apps/web/oauth/consent/index.html site/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -22,8 +22,9 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': types['.json'] }).end(config);
     return;
   }
-  // Any .../oauth/consent is the consent page, as the static 404 fallback does.
-  let file = /\/oauth\/consent\/?$/.test(path) ? 'oauth/consent/index.html' : normalize(path).replace(/^([/\\])+/, '');
+  // Any .../oauth/consent or .../connections is the agents page, as the
+  // static 404 fallback does.
+  let file = /\/(oauth\/consent|connections)\/?$/.test(path) ? 'oauth/consent/index.html' : normalize(path).replace(/^([/\\])+/, '');
   if (file === '' || file.endsWith('/') || file.endsWith('\\')) file += 'index.html';
   try {
     const body = await readFile(join(root, file));

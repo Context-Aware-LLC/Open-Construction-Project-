@@ -13,9 +13,9 @@ It is **self-hosted by default**. The server runs in your own free
 [Supabase](https://supabase.com) project, or in Docker on your own hardware.
 Your customer data never passes through our servers.
 
-> **Status: early.** Phase 1 (database, shared business logic, export and
-> restore, the installer) is built and tested. The MCP server, the phone
-> companion and the web desk come next. See the [roadmap](#roadmap).
+> **Status: early.** The database, shared business logic, export and restore,
+> the installer and the MCP server are built and tested. The phone companion
+> and the web desk come next. See the [roadmap](#roadmap).
 
 ## What's here
 
@@ -24,9 +24,11 @@ Your customer data never passes through our servers.
 | `supabase/migrations/` | The schema: company-scoped tables, row-level security, the billing lock, the audit trail, the attention list |
 | `packages/domain/` | The one copy of the hours, money and work-segment math, in pure TypeScript for Deno, browsers, Node and React Native |
 | `packages/export/` | The export bundle: full export, verified restore, and moves between servers |
+| `supabase/functions/mcp/` | The MCP server agents connect to: OAuth 2.1 sign-in, 42 tools, filtered by the level the owner picked |
+| `apps/web/` | The page where the owner approves an agent, changes its level or disconnects it |
 | `installer/` | A scripted install that an agent can run and verify end to end |
-| `tests/db/` | Contract tests against a real local Supabase: tenancy, permission levels, billing lock, audit, attention, export round trip |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md), [install guide for agents](docs/INSTALL-FOR-AGENTS.md), [export format](docs/EXPORT-FORMAT.md), design and plan |
+| `tests/db/`, `tests/mcp/` | Contract tests against a real local Supabase: tenancy, permission levels, billing lock, audit and undo, attention, export round trip, and every MCP tool over real OAuth |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md), [install guide for agents](docs/INSTALL-FOR-AGENTS.md), [connecting an agent](docs/AGENT-CONNECT.md), [export format](docs/EXPORT-FORMAT.md), design and plan |
 
 ## Install
 
@@ -34,7 +36,8 @@ Ask your agent: *"Install Open Construction for me. The instructions are in
 docs/INSTALL-FOR-AGENTS.md in github.com/Context-Aware-LLC/Open-Construction-Project-."*
 
 The only step that needs you is creating a Supabase access token. The agent
-does the rest and runs a health check before it reports back.
+does the rest and runs a health check before it reports back. Then add the
+`mcp_url` it gives you to your agent, sign in, and pick what it may do.
 
 ## How it keeps your books safe
 
@@ -60,12 +63,14 @@ pnpm db:start        # local Supabase stack (first run pulls images)
 pnpm db:reset        # apply migrations
 pnpm test            # domain unit tests
 pnpm test:db         # database contract tests against the local stack
+pnpm test:mcp        # MCP server tests, over real OAuth
+pnpm web             # the consent page on http://127.0.0.1:3000
 ```
 
 ## Roadmap
 
 1. **Foundation** — schema, RLS, billing lock, shared logic, export bundle, installer. *Built.*
-2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo.
+2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo. *Built; the phone relay is next.*
 3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud.
 4. **Web desk** — review, fix, invoice.
 5. **Release** — security, compatibility and reliability validation on Supabase Cloud and Docker.

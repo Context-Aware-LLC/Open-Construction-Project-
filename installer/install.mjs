@@ -7,10 +7,15 @@
 //   node installer/install.mjs --target local  --owner-email <email> --company "<name>"                  (the CLI's local stack, for development)
 //   node installer/install.mjs --check-only ...   (health check an existing install; changes nothing)
 //
+// Agents connect at <url>/functions/v1/mcp. The owner approves them on the
+// consent page; by default the shared copy at --consent-base, which reads the
+// server from its own path (docs/AGENT-CONNECT.md).
+//
 // Secrets come from the environment and are never printed or written to disk:
 //   SUPABASE_ACCESS_TOKEN  cloud: a personal access token (the one human step)
 //   SUPABASE_SERVICE_KEY   cloud/db-url: the project's secret (service role) key
 //   SUPABASE_DB_URL        db-url: postgres connection string
+//   SUPABASE_PUBLISHABLE_KEY  db-url: the public (anon) key, for the consent page
 //
 // Every step prints one JSON line {step, ok, ...}; the last line is the summary
 // the agent reports back. Exit code 0 only when every check passed.
@@ -32,6 +37,7 @@ const ownerEmail = arg('owner-email');
 const companyName = arg('company');
 const currency = arg('currency', 'USD');
 const timeZone = arg('time-zone', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+const consentBase = arg('consent-base', 'https://context-aware-llc.github.io/Open-Construction-Project-').replace(/\/$/, '');
 
 function log(step, ok, extra = {}) {
   console.log(JSON.stringify({ step, ok, ...extra }));
@@ -110,7 +116,7 @@ async function resolveServer() {
     } catch {
       fail('server', 'The local stack is not running.', 'Run: pnpm db:start');
     }
-    return { url: status.API_URL, serviceKey: status.SECRET_KEY ?? status.SERVICE_ROLE_KEY, dbUrl: status.DB_URL };
+    return { url: status.API_URL, serviceKey: status.SECRET_KEY ?? status.SERVICE_ROLE_KEY, publishableKey: status.PUBLISHABLE_KEY ?? status.ANON_KEY, dbUrl: status.DB_URL };
   }
   if (target === 'cloud') {
     const ref = arg('project-ref');
@@ -118,25 +124,26 @@ async function resolveServer() {
     if (!process.env.SUPABASE_ACCESS_TOKEN) {
       fail('server', 'SUPABASE_ACCESS_TOKEN is not set.', 'The owner creates one at https://supabase.com/dashboard/account/tokens and gives it to you; it is the only step that needs them.');
     }
-    let serviceKey = process.env.SUPABASE_SERVICE_KEY;
-    if (!serviceKey) {
-      // The CLI can read the project's keys with the access token.
-      try {
-        const keys = JSON.parse(supabase(['projects', 'api-keys', '--project-ref', ref, '-o', 'json']));
-        serviceKey = (keys.find((k) => k.type === 'secret') ?? keys.find((k) => k.name === 'service_role'))?.api_key;
-      } catch {
-        // fall through
-      }
+    // The CLI reads the project's keys with the access token; secret keys
+    // come back masked unless revealed.
+    let keys = [];
+    try {
+      keys = JSON.parse(supabase(['projects', 'api-keys', '--project-ref', ref, '--reveal', '-o', 'json']));
+    } catch {
+      // fall through
     }
+    const serviceKey = process.env.SUPABASE_SERVICE_KEY ?? (keys.find((k) => k.type === 'secret') ?? keys.find((k) => k.name === 'service_role'))?.api_key;
+    const publishableKey = (keys.find((k) => k.type === 'publishable') ?? keys.find((k) => k.name === 'anon'))?.api_key;
     if (!serviceKey) fail('server', 'Could not read the project’s secret key.', 'Set SUPABASE_SERVICE_KEY from Project Settings > API Keys.');
-    return { url: `https://${ref}.supabase.co`, serviceKey, ref };
+    if (!publishableKey) fail('server', 'Could not read the project’s publishable key.', 'Check the access token can read the project’s API keys.');
+    return { url: `https://${ref}.supabase.co`, serviceKey, publishableKey, ref };
   }
   if (target === 'db-url') {
     const url = arg('api-url');
-    if (!url || !process.env.SUPABASE_DB_URL || !process.env.SUPABASE_SERVICE_KEY) {
-      fail('server', 'db-url needs --api-url, SUPABASE_DB_URL and SUPABASE_SERVICE_KEY.');
+    if (!url || !process.env.SUPABASE_DB_URL || !process.env.SUPABASE_SERVICE_KEY || !process.env.SUPABASE_PUBLISHABLE_KEY) {
+      fail('server', 'db-url needs --api-url, SUPABASE_DB_URL, SUPABASE_SERVICE_KEY and SUPABASE_PUBLISHABLE_KEY (the ANON_KEY).');
     }
-    return { url: url.replace(/\/$/, ''), serviceKey: process.env.SUPABASE_SERVICE_KEY, dbUrl: process.env.SUPABASE_DB_URL };
+    return { url: url.replace(/\/$/, ''), serviceKey: process.env.SUPABASE_SERVICE_KEY, publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY, dbUrl: process.env.SUPABASE_DB_URL };
   }
   fail('server', `Unknown --target ${target}.`, 'Use cloud, db-url or local.');
 }
@@ -146,11 +153,11 @@ async function applySchema(server) {
     if (target === 'local') supabase(['migration', 'up', '--local']);
     else if (target === 'cloud') {
       supabase(['link', '--project-ref', server.ref]);
-      supabase(['db', 'push', '--linked', '--include-all']);
+      supabase(['db', 'push', '--remote', '--include-all']);
       // Auth settings in supabase/config.jsonc: the OAuth server and dynamic
       // client registration that agents connect through.
-      supabase(['config', 'push', '--project-ref', server.ref]);
-    } else supabase(['db', 'push', '--db-url', server.dbUrl, '--include-all']);
+      supabase(['config', 'push', `--remote=${server.ref}`]);
+    } else supabase(['db', 'push', `--remote=${server.dbUrl}`, '--include-all']);
   } catch (err) {
     fail('schema', 'Applying the database migrations failed.', String(err.stderr ?? err.message).split('\n').slice(-5).join(' '));
   }
@@ -164,6 +171,67 @@ async function health(server) {
   if (!h.ok) fail('health', 'The database is missing a guard.', JSON.stringify(h));
   log('health', true, { schema_version: h.schema_version });
   return h;
+}
+
+// Where the owner approves agents. GoTrue appends /oauth/consent to the site
+// URL, so the shared page learns the server and its public key from the path.
+function consentSite(server) {
+  if (target === 'local') return 'http://127.0.0.1:3000';
+  return `${consentBase}/s/${new URL(server.url).host}/${server.publishableKey}`;
+}
+
+async function agentSignIn(server) {
+  const site = consentSite(server);
+  if (target === 'cloud') {
+    // config push sent the development site URL; point sign-in at the consent
+    // page and drop the development redirect URLs.
+    const res = await fetch(`https://api.supabase.com/v1/projects/${server.ref}/config/auth`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${process.env.SUPABASE_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ site_url: site, uri_allow_list: '' }),
+    });
+    if (!res.ok) fail('agent_sign_in', `Setting the consent page failed (${res.status}).`, (await res.text()).slice(0, 300));
+    try {
+      supabase(['functions', 'deploy', 'mcp', `--remote=${server.ref}`, '--no-verify-jwt', '--use-api']);
+    } catch (err) {
+      fail('agent_sign_in', 'Deploying the MCP function failed.', String(err.stderr ?? err.message).split('\n').slice(-5).join(' '));
+    }
+  }
+  log('agent_sign_in', true, { consent_page: `${site}/oauth/consent`, ...(target === 'db-url' ? { set_in_env: { GOTRUE_SITE_URL: site } } : {}) });
+  return site;
+}
+
+// The MCP endpoint answers a stranger with the OAuth challenge that tells an
+// agent where to sign in, and the auth server lets agents register.
+async function mcpWorks(server) {
+  const mcp = `${server.url}/functions/v1/mcp`;
+  let res;
+  // A fresh deploy can take a few seconds to answer.
+  for (let i = 0; i < 10; i++) {
+    res = await fetch(mcp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (res.status !== 404 && res.status < 500) break;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  const challenge = res.headers.get('www-authenticate') ?? '';
+  const metadataUrl = /resource_metadata="([^"]+)"/.exec(challenge)?.[1];
+  if (res.status !== 401 || !metadataUrl) {
+    fail(
+      'mcp',
+      `The MCP endpoint did not ask for sign-in (${res.status}).`,
+      target === 'db-url'
+        ? 'Copy supabase/functions/mcp into the self-hosted volumes/functions/mcp, set FUNCTIONS_VERIFY_JWT=false in its .env, and restart the functions service.'
+        : 'Is the mcp function deployed with JWT verification off?'
+    );
+  }
+  const metadata = await (await fetch(metadataUrl)).json().catch(() => null);
+  const issuer = metadata?.authorization_servers?.[0];
+  if (!issuer) fail('mcp', 'The MCP endpoint names no authorization server.');
+  const discovery = await (await fetch(`${server.url}/auth/v1/.well-known/oauth-authorization-server`)).json().catch(() => null);
+  if (!discovery?.registration_endpoint) {
+    fail('mcp', 'Agents cannot register: the OAuth server or dynamic client registration is off.', target === 'db-url' ? 'Set GOTRUE_OAUTH_SERVER_ENABLED=true and GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION=true.' : undefined);
+  }
+  log('mcp', true, { mcp_url: mcp });
+  return mcp;
 }
 
 // Signed-out requests must see nothing.
@@ -223,12 +291,17 @@ async function storageWorks(server, companyId) {
 async function main() {
   await prerequisites();
   const server = await resolveServer();
-  if (!checkOnly) await applySchema(server);
+  let site = consentSite(server);
+  if (!checkOnly) {
+    await applySchema(server);
+    site = await agentSignIn(server);
+  }
   const h = await health(server);
   await lockedToStrangers(server);
+  const mcpUrl = await mcpWorks(server);
 
   if (checkOnly) {
-    console.log(JSON.stringify({ step: 'summary', ok: true, url: server.url, schema_version: h.schema_version, companies: h.companies }));
+    console.log(JSON.stringify({ step: 'summary', ok: true, url: server.url, mcp_url: mcpUrl, schema_version: h.schema_version, companies: h.companies }));
     return;
   }
 
@@ -244,10 +317,12 @@ async function main() {
       company_id: companyId,
       owner_email: ownerEmail,
       schema_version: h.schema_version,
-      // Phase 2 serves the MCP endpoint here; connect agents to it once deployed.
-      mcp_url: `${server.url}/functions/v1/mcp`,
+      mcp_url: mcpUrl,
+      agents_page: `${site}/connections`,
       notes: [
         'The owner signs in with an emailed code; there is no password.',
+        'To connect an agent, give it mcp_url. It sends the owner to a page to sign in and choose what the agent may do. agents_page lists connected agents, to change a level or disconnect one.',
+        target === 'local' ? 'Run pnpm web so the consent page answers on http://127.0.0.1:3000.' : null,
         target === 'cloud'
           ? 'Free Supabase projects pause after 7 days without database activity. A heartbeat agent checking the attention list keeps it awake; otherwise un-pause it from the dashboard.'
           : null,

@@ -41,10 +41,16 @@ node installer/install.mjs --target cloud --project-ref <ref> \
 ```
 
 The installer applies the database migrations, pushes the auth settings
-(OAuth server and dynamic client registration, for agents to connect), runs a
-health check, confirms a signed-out request reads nothing, creates the owner
-account and company, and checks file storage. It is safe to run again: it
-reuses the owner and company it finds.
+(OAuth server and dynamic client registration, for agents to connect), points
+sign-in at the consent page, deploys the MCP endpoint, runs a health check,
+confirms a signed-out request reads nothing, checks the MCP endpoint answers
+with its sign-in challenge, creates the owner account and company, and checks
+file storage. It is safe to run again: it reuses the owner and company it
+finds.
+
+The consent page defaults to the shared copy this repository publishes. To use
+your own copy, pass `--consent-base <url>`; see
+[AGENT-CONNECT.md](AGENT-CONNECT.md#where-the-consent-page-lives).
 
 ## Verify
 
@@ -60,8 +66,10 @@ node installer/install.mjs --target cloud --project-ref <ref> --check-only
 - Free Supabase projects pause after 7 days with no database activity. An
   agent that checks the attention list on a heartbeat keeps it awake;
   otherwise they can un-pause it from the dashboard.
-- Phase 1 has no agent connection yet. Once the MCP server ships, the summary's
-  `mcp_url` is the address to connect agents to.
+- The summary's `mcp_url` is the address to connect agents to, you included.
+  Adding it starts a sign-in where they choose what the agent may do. Their
+  `agents_page` lists connected agents, to change a level or disconnect one.
+  See [AGENT-CONNECT.md](AGENT-CONNECT.md).
 
 ## Docker
 
@@ -72,13 +80,21 @@ secret. Then:
 ```sh
 export SUPABASE_DB_URL=postgres://postgres:<password>@<host>:5432/postgres
 export SUPABASE_SERVICE_KEY=<the SERVICE_ROLE_KEY from its .env>
+export SUPABASE_PUBLISHABLE_KEY=<the ANON_KEY from its .env>
 node installer/install.mjs --target db-url --api-url http://<host>:8000 \
   --owner-email <email> --company "<business name>"
 ```
 
-Self-hosted auth settings live in its `.env`: set the OAuth server and
-dynamic client registration on there. (Docker support is less tested than
-Supabase Cloud during the early phases.)
+The installer can't reach into the Docker host, so two things are yours:
+
+- In its `.env`, set `GOTRUE_OAUTH_SERVER_ENABLED=true`,
+  `GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION=true`,
+  `GOTRUE_SITE_URL` to the value the installer prints (`set_in_env`) and
+  `FUNCTIONS_VERIFY_JWT=false`.
+- Copy `supabase/functions/mcp` into its `volumes/functions/mcp`.
+
+Restart, then run the installer again; its `mcp` step checks both. (Docker
+support is less tested than Supabase Cloud during the early phases.)
 
 ## If a step fails
 

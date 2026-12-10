@@ -178,8 +178,8 @@ of what's built next.
 
 Still open:
 
-- Attention events beyond new web bookings (auto clock-out confirmation comes with MCP), and
-  timing rules.
+- Attention events beyond new web bookings and automatic clock-outs.
+- The phone relay's hosting and push credentials (Sam's call).
 - The companion app's offline queue design.
 - PDF rendering on the server.
 - Web desk stack and screens (designed at step 4).
@@ -194,7 +194,9 @@ Decided while building step 1 (2026-12-09; details in `docs/ARCHITECTURE.md`):
   immediate. An agent never outranks the member it acts for; employees get paperwork.
 - **Billing fields move only with documents.** Adding a line claims the item; issuing, paying and
   voiding carry items along in the same transaction. The one direct move is cash on the spot
-  (unbilled ↔ paid). Billed and paid items can't be deleted; deleting anything needs money.
+  (unbilled ↔ paid). Billed and paid items can't be deleted; deleting a record needs money, while
+  removing a part of one (a draft's line, a break, a work mark, a job task) needs paperwork
+  (2026-12-10).
 - **Void keeps the record.** A voided invoice keeps its number and stays visible (status `void`);
   only drafts can be deleted. Pocket Secretary deleted voided invoices.
 - **Work reports gained a draft state** and lock on issue like invoices. In Pocket Secretary,
@@ -207,3 +209,21 @@ Decided while building step 1 (2026-12-09; details in `docs/ARCHITECTURE.md`):
   totals against the manifest and rolls back on any difference. The audit trail is exported but
   not restored; restored records belong to the target owner.
 - **Owner sign-in is by emailed code;** the installer never creates a password.
+
+Decided while building step 2 (2026-12-10; details in `docs/ARCHITECTURE.md` and
+`docs/AGENT-CONNECT.md`):
+
+- **The consent page is static and lives off Supabase.** Supabase's default domain won't serve
+  web pages, so one self-contained HTML file does consent and the connections list. By default
+  every install points at one shared copy on this repo's GitHub Pages, which reads the server
+  and public key from its own path; owners can host their own copy.
+- **One business per connection.** An agent connected to several acts for the most recently
+  connected one; the consent page asks which when the owner has several.
+- **Undo is per request,** not per row: every tool's writes run in one transaction through
+  `apply_changes`, and undo reverses that transaction. Settlements are refused, not rolled back.
+- **Writes are retry-safe** through ids the agent supplies, instead of idempotency keys.
+- **Attention deadlines:** two minutes for a new web booking, ten for confirming an automatic
+  clock-out. Then up to three content-free phone pings, 15 minutes apart.
+- **Times cross the agent boundary as the company's wall clock** (`2026-12-10T08:30`); results
+  carry the offset.
+- **The server sends no email of its own;** Supabase Auth's sign-in code is the only one.

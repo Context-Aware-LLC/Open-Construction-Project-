@@ -49,13 +49,15 @@ company; a hosted service runs the same schema with many.
   effect on the next request, not when a token expires. An agent never
   outranks the member it acts for.
 
-| Level | Read | Create and edit records, drafts | Issue, mark paid, void, delete |
+| Level | Read | Create and edit records, drafts | Issue, mark paid, void, delete records |
 |---|---|---|---|
 | `look` | ✓ | | |
 | `paperwork` | ✓ | ✓ | |
 | `money` | ✓ | ✓ | ✓ |
 
-RLS gates reads, inserts, updates and deletes by level. The billing triggers
+RLS gates reads, inserts, updates and deletes by level. Removing a part of a
+record (a draft's line, a break, a work mark, a job task) is editing, so it
+needs `paperwork`; deleting a record needs `money`. The billing triggers
 check `money` for every settlement transition. Only first-party owner sessions
 can create or change agent connections, so an agent can't grant itself
 anything. Devices, pairing tokens and imports are never visible to agents.
@@ -81,11 +83,17 @@ deleted.
 ## Audit and undo
 
 Triggers record every insert, update and delete on business tables in
-`audit_events`: the actor, the agent connection if any, and the row before and
-after. Nobody can edit or delete history. The "by agent" list and undo read it.
-Reversing an ordinary edit restores the before-image. Reversing a settlement
-(issue, pay, void) is a compensating action, such as void and reissue, never a
-raw rollback.
+`audit_events`: the actor, the agent connection if any, the row before and
+after, and the transaction. Nobody can edit or delete history. The "by agent"
+list and undo read it.
+
+`undo_change(event)` reverses the whole request that event belonged to, newest
+change first, as the caller and at the caller's level. It refuses, naming the
+reason, when a row changed since (`changed_since`), or when reversing would
+break a rule: a settlement (issue, pay, void) can't be rolled back, only
+followed by its compensating action, such as voiding. Requests that changed
+settings or connections can't be undone. The undo is itself a recorded
+request.
 
 ## Attention
 
@@ -94,6 +102,30 @@ it. Items live in `attention_items`. Every change bumps the company's
 `attention_revision`, so a heartbeat agent's check, `attention_changes(company,
 since)`, is one read of one integer when nothing is new. Bookings customers make
 on the web are urgent at once.
+
+## Agent interface
+
+Agents connect to one Edge Function, `supabase/functions/mcp`, over MCP's
+Streamable HTTP. Sign-in is Supabase Auth's OAuth 2.1 server: a stranger gets
+the `401` challenge naming it, the agent registers itself, and the owner
+approves on a static consent page, where they pick the level
+([AGENT-CONNECT.md](AGENT-CONNECT.md)). The page records the level with
+`connect_agent` before approving, so a token never exists without one.
+
+Each request runs as the owner with the agent's `client_id`, so RLS and the
+triggers decide everything; the function holds no privileges of its own. It
+lists only the tools the connection's level allows. Every write goes through
+`apply_changes(company, ops)`: one call, one transaction, so a tool's writes
+land together and undo together. Callers may supply row ids, and an insert of
+an id that already exists returns the existing row, so retries never duplicate.
+
+## Phone safety net
+
+An urgent attention item has a deadline: two minutes for a new web booking,
+ten for confirming an automatic clock-out. If no agent acknowledges it by
+then, `pg_cron` runs `private.ping_phones()` each minute, which asks the relay
+to wake the owner's registered phones, at most three times, 15 minutes apart.
+The ping carries no content: the phone fetches what to show from the server.
 
 ## Import
 

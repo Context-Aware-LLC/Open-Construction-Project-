@@ -17,6 +17,7 @@ export const BUNDLE_FORMAT_VERSION = 1;
 // In reference order: a table only points at tables before it.
 export const BUNDLE_TABLES = [
   'work_categories',
+  'company_settings',
   'customers',
   'jobs',
   'job_tasks',

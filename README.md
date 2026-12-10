@@ -1,0 +1,76 @@
+# Open Construction
+
+Open-source back office for contractors and small trades, run by the AI agent
+you already use.
+
+You talk to your own assistant — Claude, ChatGPT, or any agent that speaks
+[MCP](https://modelcontextprotocol.io) — and it books jobs, logs hours and
+expenses, answers "what am I owed?", and drafts invoices. Your phone works as a
+sensor in your pocket: geofenced clock-in and clock-out, plus receipt photos.
+At the end of the day you review and fix things on a big screen.
+
+It is **self-hosted by default**. The server runs in your own free
+[Supabase](https://supabase.com) project, or in Docker on your own hardware.
+Your customer data never passes through our servers.
+
+> **Status: early.** Phase 1 (database, shared business logic, export and
+> restore, the installer) is built and tested. The MCP server, the phone
+> companion and the web desk come next. See the [roadmap](#roadmap).
+
+## What's here
+
+| Path | What it is |
+|---|---|
+| `supabase/migrations/` | The schema: company-scoped tables, row-level security, the billing lock, the audit trail, the attention list |
+| `packages/domain/` | The one copy of the hours, money and work-segment math, in pure TypeScript for Deno, browsers, Node and React Native |
+| `packages/export/` | The export bundle: full export, verified restore, and moves between servers |
+| `installer/` | A scripted install that an agent can run and verify end to end |
+| `tests/db/` | Contract tests against a real local Supabase: tenancy, permission levels, billing lock, audit, attention, export round trip |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md), [install guide for agents](docs/INSTALL-FOR-AGENTS.md), [export format](docs/EXPORT-FORMAT.md), design and plan |
+
+## Install
+
+Ask your agent: *"Install Open Construction for me. The instructions are in
+docs/INSTALL-FOR-AGENTS.md in github.com/Context-Aware-LLC/Open-Construction-Project-."*
+
+The only step that needs you is creating a Supabase access token. The agent
+does the rest and runs a health check before it reports back.
+
+## How it keeps your books safe
+
+- **Your agent gets the permission level you pick**, per agent, when you connect
+  it: *Look only*, *Do the paperwork*, or *Run the money* (issue, mark paid,
+  void, delete). Nothing is preselected. The database enforces the level on
+  every request, so revoking an agent cuts it off right away.
+- **Issued invoices are locked at the database.** Hours and expenses on a sent
+  invoice or report can't be edited, by you, your agent or a bug, until the
+  invoice is voided. An invoice and the work behind it never disagree.
+- **Every change is recorded** with who made it and through which agent, with the
+  record before and after, so you can find an agent's mistake and undo it.
+- **Your data leaves with you.** One documented export bundle covers a full
+  backup, a move to another server, and a restore.
+
+## Develop
+
+You need Node 22+, pnpm and Docker.
+
+```sh
+pnpm install
+pnpm db:start        # local Supabase stack (first run pulls images)
+pnpm db:reset        # apply migrations
+pnpm test            # domain unit tests
+pnpm test:db         # database contract tests against the local stack
+```
+
+## Roadmap
+
+1. **Foundation** — schema, RLS, billing lock, shared logic, export bundle, installer. *Built.*
+2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo.
+3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud.
+4. **Web desk** — review, fix, invoice.
+5. **Release** — security, compatibility and reliability validation on Supabase Cloud and Docker.
+
+## License
+
+[AGPL-3.0](LICENSE). Free to self-host and change. If you run a modified
+version as a service for others, you must publish your changes.

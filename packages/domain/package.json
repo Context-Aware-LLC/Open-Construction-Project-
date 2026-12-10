@@ -1,0 +1,11 @@
+{
+  "name": "@open-construction/domain",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "The one copy of the hours, money and work-segment math. Pure TypeScript: no I/O, runs in Deno, browsers, Node and React Native.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

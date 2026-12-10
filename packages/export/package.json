@@ -1,0 +1,14 @@
+{
+  "name": "@open-construction/export",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "The export bundle: full export, restore, and moves between servers.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "oc-export": "./src/cli.ts"
+  }
+}

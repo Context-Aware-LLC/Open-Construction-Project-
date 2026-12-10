@@ -1,0 +1,26 @@
+{
+  "name": "open-construction",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run packages",
+    "test:db": "vitest run --config tests/db/vitest.config.ts",
+    "typecheck": "tsc -p packages/domain && tsc -p packages/domain/test && tsc -p packages/export && tsc -p tests/db",
+    "db:start": "supabase start -x studio,imgproxy,vector,logflare,supavisor,postgres-meta",
+    "db:reset": "supabase db reset",
+    "install:local": "node installer/install.mjs --target local"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "pg": "^8.13.1",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "supabase": "^3.5.0"
+  }
+}

@@ -42,10 +42,11 @@ node installer/install.mjs --target cloud --project-ref <ref> \
 
 The installer applies the database migrations, pushes the auth settings
 (OAuth server and dynamic client registration, for agents to connect), points
-sign-in at the consent page, deploys the MCP endpoint, runs a health check,
+sign-in at the consent page, deploys the MCP endpoint and the phone pairing
+function, runs a health check,
 confirms a signed-out request reads nothing, checks the MCP endpoint answers
-with its sign-in challenge, creates the owner account and company, and checks
-file storage. It is safe to run again: it reuses the owner and company it
+with its sign-in challenge, creates the owner account and company, checks
+file storage, and makes a one-time pairing code for the owner's phone. It is safe to run again: it reuses the owner and company it
 finds.
 
 The consent page defaults to the shared copy this repository publishes. To use
@@ -70,6 +71,9 @@ node installer/install.mjs --target cloud --project-ref <ref> --check-only
   Adding it starts a sign-in where they choose what the agent may do. Their
   `agents_page` lists connected agents, to change a level or disconnect one.
   See [AGENT-CONNECT.md](AGENT-CONNECT.md).
+- **Show them `pairing_qr`** (an SVG file) to scan with the phone app, or give
+  them `pairing_code` to paste. It works once, within 24 hours; don't keep a
+  copy. See [PHONE-CONNECT.md](PHONE-CONNECT.md).
 
 ## Docker
 
@@ -91,9 +95,10 @@ The installer can't reach into the Docker host, so two things are yours:
   `GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION=true`,
   `GOTRUE_SITE_URL` to the value the installer prints (`set_in_env`) and
   `FUNCTIONS_VERIFY_JWT=false`.
-- Copy `supabase/functions/mcp` into its `volumes/functions/mcp`.
+- Copy `supabase/functions/mcp` and `supabase/functions/pair` into its
+  `volumes/functions/`.
 
-Restart, then run the installer again; its `mcp` step checks both. (Docker
+Restart, then run the installer again; its `mcp` and `pair` steps check them. (Docker
 support is less tested than Supabase Cloud during the early phases.)
 
 ## If a step fails

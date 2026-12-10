@@ -27,7 +27,7 @@ an agent reads their export and calls the ordinary create tools.
 
 ## Tables
 
-In reference order: `work_categories`, `customers`, `jobs`, `job_tasks`,
+In reference order: `work_categories`, `company_settings`, `customers`, `jobs`, `job_tasks`,
 `appointments`, `invoices`, `work_reports`, `punches`, `breaks`, `work_marks`,
 `expenses`, `invoice_lines`, `work_report_lines`, `attachments`,
 `attention_items`. `audit_events` is included as history but not restored,

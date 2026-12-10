@@ -127,9 +127,22 @@ then, `pg_cron` runs `private.ping_phones()` each minute, which asks the relay
 to wake the owner's registered phones, at most three times, 15 minutes apart.
 The ping carries no content: the phone fetches what to show from the server.
 
+## Phone companion
+
+The phone joins with a one-time pairing code (a QR at the end of the install)
+and becomes an ordinary owner session, held to every rule like the web desk.
+It keeps a copy of the business so it works offline: `sync_changes` hands it
+everything once, then what changed since a cursor. The cursor is a
+transaction id, the oldest still running, so a change that commits late is
+never skipped. Writes go through `apply_changes` with ids the phone made, so a
+replayed write never duplicates. Settings only an app needs (schedule,
+branding, invoice layout) live in `company_settings`, one row per key.
+Details: [PHONE-CONNECT.md](PHONE-CONNECT.md).
+
 ## Import
 
-Restores go through one database call that runs in a single transaction:
+Restores and the phone's move from another backend (`import_own_bundle`,
+owner only, into an empty company) go through one database call that runs in a single transaction:
 privileged import mode (only the service role can turn it on) lets issued and
 paid history land exactly as it was. The result is compared with the bundle's
 summary, and any mismatch rolls the whole import back.

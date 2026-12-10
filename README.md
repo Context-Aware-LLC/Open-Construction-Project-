@@ -25,10 +25,11 @@ Your customer data never passes through our servers.
 | `packages/domain/` | The one copy of the hours, money and work-segment math, in pure TypeScript for Deno, browsers, Node and React Native |
 | `packages/export/` | The export bundle: full export, verified restore, and moves between servers |
 | `supabase/functions/mcp/` | The MCP server agents connect to: OAuth 2.1 sign-in, 42 tools, filtered by the level the owner picked |
+| `supabase/functions/pair/` | Swaps a phone's one-time pairing code for an owner session |
 | `apps/web/` | The page where the owner approves an agent, changes its level or disconnects it |
 | `installer/` | A scripted install that an agent can run and verify end to end |
 | `tests/db/`, `tests/mcp/` | Contract tests against a real local Supabase: tenancy, permission levels, billing lock, audit and undo, attention, export round trip, and every MCP tool over real OAuth |
-| `docs/` | [Architecture](docs/ARCHITECTURE.md), [install guide for agents](docs/INSTALL-FOR-AGENTS.md), [connecting an agent](docs/AGENT-CONNECT.md), [export format](docs/EXPORT-FORMAT.md), design and plan |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md), [install guide for agents](docs/INSTALL-FOR-AGENTS.md), [connecting an agent](docs/AGENT-CONNECT.md), [connecting a phone](docs/PHONE-CONNECT.md), [export format](docs/EXPORT-FORMAT.md), design and plan |
 
 ## Install
 
@@ -71,7 +72,7 @@ pnpm web             # the consent page on http://127.0.0.1:3000
 
 1. **Foundation** — schema, RLS, billing lock, shared logic, export bundle, installer. *Built.*
 2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo. *Built; the phone relay is next.*
-3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud.
+3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud. *Server side built: pairing, change feed, settings, import.*
 4. **Web desk** — review, fix, invoice.
 5. **Release** — security, compatibility and reliability validation on Supabase Cloud and Docker.
 

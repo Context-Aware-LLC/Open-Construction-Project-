@@ -453,7 +453,8 @@
   // The MCP endpoint checks tokens itself, so it can answer an unsigned
   // request with the OAuth challenge an agent needs to start signing in.
   "functions": {
-    "mcp": { "verify_jwt": false }
+    "mcp": { "verify_jwt": false },
+    "pair": { "verify_jwt": false }
   },
 
   "edge_runtime": {

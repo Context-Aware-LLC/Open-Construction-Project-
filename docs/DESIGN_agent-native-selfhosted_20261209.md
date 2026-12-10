@@ -227,3 +227,17 @@ Decided while building step 2 (2026-12-10; details in `docs/ARCHITECTURE.md` and
 - **Times cross the agent boundary as the company's wall clock** (`2026-12-10T08:30`); results
   carry the offset.
 - **The server sends no email of its own;** Supabase Auth's sign-in code is the only one.
+
+Decided while building step 3, server side (2026-12-10; details in `docs/PHONE-CONNECT.md`):
+
+- **Pairing makes an ordinary owner session.** The `pair` function redeems the one-time token and
+  signs the phone in through Auth's own sign-in link, verified on the server, so no email goes
+  out and the phone holds a normal refresh token. The code is `ocpair1.` plus the server URL,
+  public key and token; the installer's lasts 24 hours, the owner's one hour.
+- **The phone syncs from a change feed** keyed by transaction id, not event id, and the feed
+  returns current rows rather than replaying history, so a late commit is never skipped and two
+  writes to one row can't land out of order.
+- **App-only settings are rows per key** (`company_settings`), carried in export bundles, so
+  Pocket Secretary's schedule, branding and invoice layout move with the business.
+- **Moving from Pocket Secretary's cloud** imports through `import_own_bundle`: the owner, into
+  their own empty company, through the same privileged path as a restore.

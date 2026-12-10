@@ -22,7 +22,10 @@
 import { execFileSync, execSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import QRCode from 'qrcode';
+import { pairingCode } from './pairing.mjs';
 
 const args = process.argv.slice(2);
 const arg = (name, fallback) => {
@@ -191,10 +194,14 @@ async function agentSignIn(server) {
       body: JSON.stringify({ site_url: site, uri_allow_list: '' }),
     });
     if (!res.ok) fail('agent_sign_in', `Setting the consent page failed (${res.status}).`, (await res.text()).slice(0, 300));
-    try {
-      supabase(['functions', 'deploy', 'mcp', `--remote=${server.ref}`, '--no-verify-jwt', '--use-api']);
-    } catch (err) {
-      fail('agent_sign_in', 'Deploying the MCP function failed.', String(err.stderr ?? err.message).split('\n').slice(-5).join(' '));
+    // mcp: where agents connect. pair: where a phone swaps its pairing code
+    // for a session. Both check sign-in themselves.
+    for (const fn of ['mcp', 'pair']) {
+      try {
+        supabase(['functions', 'deploy', fn, `--remote=${server.ref}`, '--no-verify-jwt', '--use-api']);
+      } catch (err) {
+        fail('agent_sign_in', `Deploying the ${fn} function failed.`, String(err.stderr ?? err.message).split('\n').slice(-5).join(' '));
+      }
     }
   }
   log('agent_sign_in', true, { consent_page: `${site}/oauth/consent`, ...(target === 'db-url' ? { set_in_env: { GOTRUE_SITE_URL: site } } : {}) });
@@ -286,6 +293,25 @@ async function storageWorks(server, companyId) {
   log('storage', true);
 }
 
+// A one-time code the owner's phone scans to join. It lasts a day, so the
+// phone can be paired later; the owner can make a new one any time.
+async function pairPhone(server, companyId) {
+  const res = await http(server, 'POST', '/rest/v1/rpc/create_pairing_token', { p_company: companyId, p_ttl_minutes: 1440 });
+  if (!res.ok) fail('pair', `Making a pairing code failed (${res.status}).`, JSON.stringify(res.json));
+  const code = pairingCode({ url: server.url, publishableKey: server.publishableKey, token: res.json });
+  const qrPath = resolve(process.cwd(), 'pairing-qr.svg');
+  writeFileSync(qrPath, await QRCode.toString(code, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 }));
+  const pair = await fetch(`${server.url}/functions/v1/pair`, { method: 'OPTIONS' });
+  if (!pair.ok)
+    fail(
+      'pair',
+      'The pair function is not answering.',
+      target === 'db-url' ? 'Copy supabase/functions/pair into the self-hosted volumes/functions/pair and restart the functions service.' : undefined
+    );
+  log('pair', true, { expires_in_hours: 24 });
+  return { code, qrPath };
+}
+
 // ---------------------------------------------------------------------------
 
 async function main() {
@@ -308,6 +334,7 @@ async function main() {
   const ownerId = await createOwner(server);
   const companyId = await createCompany(server, ownerId);
   await storageWorks(server, companyId);
+  const phone = await pairPhone(server, companyId);
 
   console.log(
     JSON.stringify({
@@ -319,8 +346,11 @@ async function main() {
       schema_version: h.schema_version,
       mcp_url: mcpUrl,
       agents_page: `${site}/connections`,
+      pairing_code: phone.code,
+      pairing_qr: phone.qrPath,
       notes: [
         'The owner signs in with an emailed code; there is no password.',
+        'To connect the phone, show the owner pairing_qr and have them scan it in the app (or paste pairing_code). It works once, for 24 hours. Treat it like a password until it is used.',
         'To connect an agent, give it mcp_url. It sends the owner to a page to sign in and choose what the agent may do. agents_page lists connected agents, to change a level or disconnect one.',
         target === 'local' ? 'Run pnpm web so the consent page answers on http://127.0.0.1:3000.' : null,
         target === 'cloud'

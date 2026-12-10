@@ -6,3 +6,4 @@ coverage/
 !.env.example
 *.log
 exports/
+pairing-qr.svg

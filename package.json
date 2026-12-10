@@ -19,10 +19,12 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "pg": "^8.13.1",
     "@types/pg": "^8.11.10",
+    "@types/qrcode": "^1.5.6",
+    "pg": "^8.13.1",
+    "qrcode": "^1.5.4",
+    "supabase": "^3.5.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8",
-    "supabase": "^3.5.0"
+    "vitest": "^2.1.8"
   }
 }

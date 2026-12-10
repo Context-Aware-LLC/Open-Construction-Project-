@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Connect an agent</title>
+<!--
+  The consent page an agent's sign-in lands on. The owner signs in with an
+  emailed code, picks how much the agent may do (nothing is preselected), and
+  approves. Everything here talks straight to the owner's own server; no
+  other service is involved. One self-contained file, so it works as the
+  static site's 404 page too (see docs/AGENT-CONNECT.md).
+-->
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #5f6368; --line: #d6d6d6; --bg: #fafaf8; --card: #fff; --accent: #b8501f; --accent-fg: #fff; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #ececec; --muted: #a0a0a0; --line: #3a3a3a; --bg: #161616; --card: #1f1f1f; --accent: #e07a45; --accent-fg: #161616; --bad: #f2b8b5; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 34rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .5rem; }
+  p { margin: 0 0 1rem; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  label.field { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
+  input[type=email], input[type=text] { width: 100%; font: inherit; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); }
+  input[inputmode=numeric] { letter-spacing: .3em; font-size: 1.25rem; }
+  fieldset { border: 0; padding: 0; margin: 1.5rem 0 0; }
+  legend { font-weight: 600; margin-bottom: .5rem; }
+  .level { display: flex; gap: .75rem; align-items: flex-start; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin-bottom: .6rem; cursor: pointer; }
+  .level:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .level input { margin-top: .3rem; accent-color: var(--accent); }
+  .level strong { display: block; }
+  .level span { color: var(--muted); font-size: .92rem; }
+  .actions { display: flex; gap: .75rem; margin-top: 1.5rem; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; padding: .7rem 1.2rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .error { color: var(--bad); font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="loading"><p class="muted">Loading…</p></section>
+
+  <section id="signin" hidden>
+    <h1>Sign in to connect an agent</h1>
+    <p>Sign in as the owner of the business. We’ll email you a code.</p>
+    <form id="email-form">
+      <label class="field" for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <div class="actions"><button class="primary" type="submit">Email me a code</button></div>
+    </form>
+    <form id="code-form" hidden>
+      <label class="field" for="code">Code from the email</label>
+      <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required>
+      <div class="actions">
+        <button class="primary" type="submit">Sign in</button>
+        <button type="button" id="restart">Use another email</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="consent" hidden>
+    <h1><span id="client"></span> wants to work with <span id="company"></span></h1>
+    <p class="muted">Signed in as <span id="who"></span>. After you choose, you go back to <span id="dest"></span>.</p>
+    <form id="level-form">
+      <label class="field" id="company-pick-label" for="company-pick" hidden>Business</label>
+      <select id="company-pick" hidden></select>
+      <fieldset>
+        <legend>What may it do? Choose one.</legend>
+        <label class="level"><input type="radio" name="level" value="look" required>
+          <div><strong>Look only</strong><span>See the agenda, customers, jobs, hours and what’s owed. Changes nothing.</span></div></label>
+        <label class="level"><input type="radio" name="level" value="paperwork">
+          <div><strong>Do the paperwork</strong><span>Also add and change customers, jobs, appointments, time, breaks, expenses and tasks, and draft invoices and reports.</span></div></label>
+        <label class="level"><input type="radio" name="level" value="money">
+          <div><strong>Run the money</strong><span>Also issue invoices and reports, mark them paid, void them, and delete records.</span></div></label>
+      </fieldset>
+      <p class="muted">Every change it makes is recorded as made by this agent and can be undone. You can change the level or disconnect it at any time.</p>
+      <div class="actions">
+        <button class="primary" type="submit" id="approve" disabled>Connect</button>
+        <button type="button" id="deny">Don’t connect</button>
+      </div>
+    </form>
+  </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const show = (id) => { for (const s of ['loading', 'signin', 'consent']) $(s).hidden = s !== id; };
+const fail = (msg) => { $('error').textContent = msg; $('error').hidden = false; };
+
+// Which server: encoded in the path (/s/<host>/<publishable key>/oauth/consent,
+// for a shared copy of this page), or config.json next to the site root.
+async function server() {
+  const m = location.pathname.match(/\/s\/([^/]+)\/([^/]+)\/oauth\/consent\/?$/);
+  if (m) {
+    const host = decodeURIComponent(m[1]);
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+    return { url: `${local ? 'http' : 'https'}://${host}`, key: decodeURIComponent(m[2]) };
+  }
+  const root = location.pathname.replace(/\/oauth\/consent\/?$/, '/');
+  const res = await fetch(`${root}config.json`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('This page doesn’t know which server to use (no config.json).');
+  const c = await res.json();
+  return { url: c.url.replace(/\/$/, ''), key: c.publishable_key };
+}
+
+const params = new URLSearchParams(location.search);
+const authorizationId = params.get('authorization_id');
+let S, session;
+const store = () => `open-construction.session.${S.url}`;
+
+async function call(path, { method = 'GET', body, auth = true } = {}) {
+  const headers = { apikey: S.key, 'Content-Type': 'application/json' };
+  if (auth) headers.Authorization = `Bearer ${session.access_token}`;
+  const res = await fetch(`${S.url}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error(data?.details || data?.msg || data?.error_description || data?.message || `Request failed (${res.status}).`);
+  return data;
+}
+
+function keep(s) {
+  session = { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: Date.now() + s.expires_in * 1000, email: s.user?.email };
+  localStorage.setItem(store(), JSON.stringify(session));
+}
+
+async function restore() {
+  const saved = JSON.parse(localStorage.getItem(store()) || 'null');
+  if (!saved) return false;
+  session = saved;
+  if (saved.expires_at - Date.now() > 60_000) return true;
+  try {
+    keep(await call('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: saved.refresh_token }, auth: false }));
+    return true;
+  } catch {
+    localStorage.removeItem(store());
+    return false;
+  }
+}
+
+async function consent() {
+  const details = await call(`/auth/v1/oauth/authorizations/${encodeURIComponent(authorizationId)}`);
+  // Already approved earlier: nothing to ask.
+  if (details.redirect_url && !details.authorization_id) return location.replace(details.redirect_url);
+  const ctx = await call('/rest/v1/rpc/agent_context', { method: 'POST', body: {} });
+  const companies = ctx.companies.filter((c) => c.level === 'money');
+  if (!companies.length) throw new Error('This account doesn’t own a business on this server, so it can’t connect agents.');
+  $('client').textContent = details.client?.name || 'An app';
+  $('who').textContent = details.user?.email || session.email || '';
+  try { $('dest').textContent = new URL(details.redirect_uri).host; } catch { $('dest').textContent = details.redirect_uri; }
+  const pick = $('company-pick');
+  for (const c of companies) pick.add(new Option(c.name, c.company_id));
+  $('company').textContent = companies[0].name;
+  if (companies.length > 1) { pick.hidden = false; $('company-pick-label').hidden = false; }
+  pick.onchange = () => { $('company').textContent = pick.selectedOptions[0].text; };
+  for (const r of document.querySelectorAll('input[name=level]')) r.onchange = () => { $('approve').disabled = false; };
+
+  $('level-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const level = new FormData(ev.target).get('level');
+    if (!level) return;
+    $('approve').disabled = true;
+    try {
+      await call('/rest/v1/rpc/connect_agent', { method: 'POST', body: { p_company: pick.value, p_client_id: details.client.id, p_client_name: details.client.name, p_level: level } });
+      const done = await call(`/auth/v1/oauth/authorizations/${encodeURIComponent(authorizationId)}/consent`, { method: 'POST', body: { action: 'approve' } });
+      location.replace(done.redirect_url);
+    } catch (e) { fail(e.message); $('approve').disabled = false; }
+  };
+  $('deny').onclick = async () => {
+    try {
+      const done = await call(`/auth/v1/oauth/authorizations/${encodeURIComponent(authorizationId)}/consent`, { method: 'POST', body: { action: 'deny' } });
+      location.replace(done.redirect_url);
+    } catch (e) { fail(e.message); }
+  };
+  show('consent');
+}
+
+function signIn() {
+  show('signin');
+  let email = '';
+  $('email-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    email = $('email').value.trim();
+    try {
+      // Owners only: never create an account here.
+      await call('/auth/v1/otp', { method: 'POST', body: { email, create_user: false }, auth: false });
+      $('email-form').hidden = true; $('code-form').hidden = false; $('code').focus(); $('error').hidden = true;
+    } catch (e) { fail(e.message); }
+  };
+  $('code-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      keep(await call('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token: $('code').value.trim() }, auth: false }));
+      $('error').hidden = true;
+      await consent();
+    } catch (e) { fail(e.message); }
+  };
+  $('restart').onclick = () => { $('code-form').hidden = true; $('email-form').hidden = false; };
+}
+
+try {
+  if (!authorizationId) throw new Error('This page opens from an agent’s “connect” link; there is nothing to approve here.');
+  S = await server();
+  if (await restore()) await consent().catch((e) => { localStorage.removeItem(store()); signIn(); fail(e.message); });
+  else signIn();
+} catch (e) { show(null); fail(e.message); }
+</script>
+</body>
+</html>

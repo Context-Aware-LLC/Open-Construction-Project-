@@ -265,6 +265,28 @@ revoke execute on function private.ping_phones() from public, anon, authenticate
 select cron.schedule('ping-phones', '* * * * *', 'select private.ping_phones()');
 
 -- ---------------------------------------------------------------------------
+-- Removing a part is editing
+-- ---------------------------------------------------------------------------
+-- Deleting a business record (a customer, a punch, an invoice) needs the
+-- money level. Removing a line from a draft, a break, a work mark or a job
+-- task is editing the record it belongs to, so paperwork may. The billing
+-- lock still refuses it once the parent is issued or billed.
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['invoice_lines', 'work_report_lines', 'breaks', 'work_marks', 'job_tasks'] loop
+    execute format('drop policy %1$s_delete on public.%1$s', t);
+    execute format($f$
+      create policy %1$s_delete on public.%1$s for delete to authenticated
+        using (company_id = any ((select private.companies_at_least('paperwork'))::uuid[]))
+    $f$, t);
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Batched writes
 -- ---------------------------------------------------------------------------
 -- One agent request often writes several rows that belong together: a draft
@@ -493,6 +515,7 @@ declare
   cols text;
   reversed integer := 0;
   skipped integer := 0;
+  n integer;
   why text;
   undoable constant text[] := array[
     'customers', 'work_categories', 'jobs', 'job_tasks', 'appointments', 'punches', 'breaks', 'work_marks',
@@ -539,6 +562,11 @@ begin
           raise exception 'changed_since';
         end if;
         execute format('delete from public.%I where id = $1', e.table_name) using e.record_id;
+        -- The policies hide rows a level may not delete rather than refusing.
+        get diagnostics n = row_count;
+        if n = 0 then
+          raise exception 'permission_level' using detail = 'Reversing a creation deletes the record, which needs the money level.';
+        end if;
       elsif e.action = 'delete' then
         if cur is not null then
           skipped := skipped + 1;
@@ -565,6 +593,10 @@ begin
         execute format('update public.%1$I t set (%2$s) = (select %3$s from jsonb_populate_record(null::public.%1$I, $1) r) where t.id = $2',
                        e.table_name, cols, (select string_agg(format('r.%I', k), ', ') from unnest(keys) k))
           using e.before, e.record_id;
+        get diagnostics n = row_count;
+        if n = 0 then
+          raise exception 'permission_level' using detail = 'This connection can''t change that record.';
+        end if;
       end if;
       reversed := reversed + 1;
     exception

@@ -163,7 +163,7 @@ describe('apply_changes', () => {
     expect((await one<{ n: number }>(agent, `select count(*)::int as n from customers where company_id = $1`, [w.companyId])).n).toBe(1);
     expect(await failure(apply(agent, w.companyId, [{ op: 'insert', table: 'agent_connections', rows: [{}] }]))).toBe('bad_request');
     expect(await failure(apply(agent, w.companyId, [{ op: 'update', table: 'jobs', id: w.jobId, set: { company_id: randomUUID() } }]))).toBe('bad_request');
-    const [{ row }] = (await apply(agent, w.companyId, [{ op: 'update', table: 'jobs', id: w.jobId, set: { hourly_rate: 65 } }])) as [{ row: { hourly_rate: number } }];
+    const [{ row }] = (await apply(agent, w.companyId, [{ op: 'update', table: 'jobs', id: w.jobId, set: { hourly_rate: 65 } }])) as unknown as [{ row: { hourly_rate: number } }];
     expect(Number(row.hourly_rate)).toBe(65);
   });
 
@@ -177,7 +177,7 @@ describe('apply_changes', () => {
     const money = await w.connect('money');
     // A customer with jobs stays: the jobs point at it.
     expect(await failure(apply(money, w.companyId, [{ op: 'delete', table: 'customers', ids: [w.customerId] }]))).toMatch(/foreign key/);
-    const [{ rows: made }] = (await apply(money, w.companyId, [{ op: 'insert', table: 'customers', rows: [{ name: 'Brief' }] }])) as [{ rows: { id: string }[] }];
+    const [{ rows: made }] = (await apply(money, w.companyId, [{ op: 'insert', table: 'customers', rows: [{ name: 'Brief' }] }])) as unknown as [{ rows: { id: string }[] }];
     expect((await apply(money, w.companyId, [{ op: 'delete', table: 'customers', ids: [made[0]!.id] }]))[0]!.deleted).toBe(1);
   });
 

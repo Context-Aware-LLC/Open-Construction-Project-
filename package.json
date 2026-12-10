@@ -10,7 +10,9 @@
   "scripts": {
     "test": "vitest run packages",
     "test:db": "vitest run --config tests/db/vitest.config.ts",
-    "typecheck": "tsc -p packages/domain && tsc -p packages/domain/test && tsc -p packages/export && tsc -p tests/db",
+    "test:mcp": "vitest run --config tests/mcp/vitest.config.ts",
+    "typecheck": "tsc -p packages/domain && tsc -p packages/domain/test && tsc -p packages/export && tsc -p tests/db && tsc -p tests/mcp",
+    "web": "node apps/web/serve.mjs",
     "db:start": "supabase start -x studio,imgproxy,vector,logflare,supavisor,postgres-meta",
     "db:reset": "supabase db reset",
     "install:local": "node installer/install.mjs --target local"

@@ -10,6 +10,28 @@ The installer prints it as `mcp_url`. Add it to the agent as a remote MCP
 server (Streamable HTTP). There is no key to paste: the agent signs in with
 OAuth 2.1, and the owner approves it on a web page.
 
+## Adding it to Claude Code or Codex
+
+**Claude Code:**
+
+```
+claude mcp add --transport http --scope user open-construction <mcp url>
+```
+
+Then run `/mcp` in a session, pick `open-construction` and choose
+Authenticate. The browser opens the sign-in page below.
+
+**Codex:**
+
+```
+codex mcp add open-construction --url <mcp url>
+codex mcp login open-construction
+```
+
+`login` opens the same sign-in page; add `--no-browser` on a machine without
+one, then paste the callback URL it asks for. `codex mcp list` shows the
+server once it's connected, and new Codex sessions load its tools.
+
 ## What the owner sees
 
 1. The agent opens a sign-in page on the owner's behalf.

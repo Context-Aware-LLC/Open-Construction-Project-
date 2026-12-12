@@ -90,6 +90,8 @@ describe('auto clock-out', () => {
 describe('phone safety net', () => {
   it('pings each device once an urgent item passes its deadline unacknowledged, without moving the revision', async () => {
     const w = await world();
+    // The migrations set Pocket Secretary's relay; point at nowhere for the test, then put it back.
+    const before = await one<{ value: string } | undefined>('postgres', `select value from private.settings where key = 'relay_url'`);
     await one('postgres', `insert into private.settings (key, value) values ('relay_url', 'http://relay.invalid/') on conflict (key) do update set value = excluded.value`);
     try {
       const { id: device } = await one<{ id: string }>(w.owner, `insert into devices (company_id, relay_device_id, relay_secret) values ($1, 'dev-1', 's3cret') returning id`, [w.companyId]);
@@ -122,7 +124,8 @@ describe('phone safety net', () => {
       await one('postgres', `select private.ping_phones()`);
       expect(await pings()).toBe(2);
     } finally {
-      await one('postgres', `delete from private.settings where key = 'relay_url'`);
+      if (before) await one('postgres', `update private.settings set value = $1 where key = 'relay_url'`, [before.value]);
+      else await one('postgres', `delete from private.settings where key = 'relay_url'`);
     }
   });
 

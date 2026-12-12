@@ -158,7 +158,8 @@ of what's built next.
   visibility is not the only guard. Same reasoning as the billing-lock anti-goal.
 - **The relay holds only a random device id and its FCM token.** The phone registers with the relay,
   gets an id and secret, and hands those to its own server, which pings with them. Rate-limited per
-  id; no user or customer data.
+  id; no user or customer data. It runs as a Cloud Function in Pocket Secretary's Firebase project,
+  which holds the app's push credentials (Sam, 2026-12-11).
 - **Migration imports as-is through a privileged import role** that bypasses the billing lock:
   issued and paid documents keep their status and numbers, open punches stay open, photos and
   receipt images come along.
@@ -179,7 +180,6 @@ of what's built next.
 Still open:
 
 - Attention events beyond new web bookings and automatic clock-outs.
-- The phone relay's hosting and push credentials (Sam's call).
 - The companion app's offline queue design.
 - PDF rendering on the server.
 - Web desk stack and screens (designed at step 4).

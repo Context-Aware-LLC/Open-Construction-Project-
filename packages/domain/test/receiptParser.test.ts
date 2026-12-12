@@ -134,3 +134,18 @@ describe('parseReceipt — confidence + merchant', () => {
     expect(parseReceipt(blocks).total).toBe(6.0);
   });
 });
+
+describe('merchants a caller supplies', () => {
+  const blocks = [block('MARIN ACE HARDWARE', 10, 10), block('TOTAL $12.00', 10, 200)];
+
+  it('are matched ahead of the shipped list', () => {
+    const extra = [{ name: 'Marin Ace Hardware', patterns: [/marin\s+ace/i] }];
+    expect(parseReceipt(blocks, [], extra).merchant).toBe('Marin Ace Hardware');
+    expect(parseReceipt(blocks).merchant).toBe('Ace Hardware');
+  });
+
+  it('lose to the owner\'s own correction', () => {
+    const extra = [{ name: 'Marin Ace Hardware', patterns: [/marin\s+ace/i] }];
+    expect(parseReceipt(blocks, [{ token: 'marin', name: 'The corner shop' }], extra).merchant).toBe('The corner shop');
+  });
+});

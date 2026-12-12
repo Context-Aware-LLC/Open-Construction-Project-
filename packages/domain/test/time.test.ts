@@ -41,3 +41,15 @@ describe('company wall clock', () => {
     expect(addDays('2026-12-10', 0)).toBe('2026-12-10');
   });
 });
+
+describe('localDateKey with no time zone', () => {
+  it('is the host\'s calendar day, without needing Intl (some phone engines lack formatToParts)', () => {
+    const original = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = (() => { throw new Error('no Intl'); }) as unknown as typeof Intl.DateTimeFormat;
+    try {
+      expect(localDateKey(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
+    } finally {
+      Intl.DateTimeFormat = original;
+    }
+  });
+});

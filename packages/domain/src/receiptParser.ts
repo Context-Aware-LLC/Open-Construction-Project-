@@ -296,7 +296,13 @@ const TRADE_SUFFIX =
 //
 // Specific before generic. Local suppliers are left to learned hints
 // (LearnedHint below) rather than shipped here.
-const MERCHANT_HINTS: { name: string; patterns: RegExp[] }[] = [
+// A caller can add its own (parseReceipt's `extra`).
+export interface MerchantHint {
+  name: string;
+  patterns: readonly RegExp[];
+}
+
+const MERCHANT_HINTS: readonly MerchantHint[] = [
   { name: 'The Home Depot', patterns: [/home\s*depot/i, /how\s+doers/i] },
   { name: "Lowe's", patterns: [/\blowe'?s\b/i] },
   { name: 'Ace Hardware', patterns: [/\bace\s+hardware/i] },
@@ -380,13 +386,13 @@ export function distinctiveTokens(text: string): string[] {
 }
 
 // A hint matching anywhere on the receipt wins outright. Learned hints first.
-function matchHint(blocks: ReceiptBlock[], learned: LearnedHint[]): string | undefined {
+function matchHint(blocks: ReceiptBlock[], learned: LearnedHint[], extra: readonly MerchantHint[]): string | undefined {
   const haystack = blocks.map((b) => b.text).join('\n');
   const tokens = new Set(distinctiveTokens(haystack));
   for (const { token, name } of learned) {
     if (tokens.has(token)) return name;
   }
-  for (const { name, patterns } of MERCHANT_HINTS) {
+  for (const { name, patterns } of [...extra, ...MERCHANT_HINTS]) {
     if (patterns.some((p) => p.test(haystack))) return name;
   }
   return undefined;
@@ -409,9 +415,9 @@ function allLines(blocks: ReceiptBlock[]): string[] {
   return ordered.flatMap((b) => b.text.split('\n').map((l) => l.trim()));
 }
 
-function pickMerchant(blocks: ReceiptBlock[], learned: LearnedHint[]): string | undefined {
+function pickMerchant(blocks: ReceiptBlock[], learned: LearnedHint[], extra: readonly MerchantHint[]): string | undefined {
   // 1. A known merchant, matched anywhere on the page.
-  const hinted = matchHint(blocks, learned);
+  const hinted = matchHint(blocks, learned, extra);
   if (hinted) return hinted;
 
   const lines = allLines(blocks);
@@ -443,13 +449,17 @@ function pickMerchant(blocks: ReceiptBlock[], learned: LearnedHint[]): string | 
 // `learned` carries the user's own merchant corrections (see LearnedHint). It is
 // passed in rather than imported so this file keeps its purity —
 // the caller owns the storage, this owns the matching.
-export function parseReceipt(blocks: ReceiptBlock[], learned: LearnedHint[] = []): ParsedReceipt {
+export function parseReceipt(
+  blocks: ReceiptBlock[],
+  learned: LearnedHint[] = [],
+  extra: readonly MerchantHint[] = []
+): ParsedReceipt {
   if (!blocks || blocks.length === 0) return { confidence: 'low' };
   // Total picking runs on per-line pseudo-blocks (see explodeLines); merchant
   // picking keeps whole blocks — it already reads only each block's first line.
   const lines = explodeLines(blocks);
   const tokens = allMoneyTokens(lines);
   const { total, confidence } = pickTotal(lines, tokens);
-  const merchant = pickMerchant(blocks, learned);
+  const merchant = pickMerchant(blocks, learned, extra);
   return { total, merchant, confidence };
 }

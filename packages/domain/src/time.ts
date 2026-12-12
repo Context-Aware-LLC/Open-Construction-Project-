@@ -29,6 +29,11 @@ export function toMs(value: TimeLike | unknown): number | null {
 export function localDateKey(value: TimeLike | unknown, timeZone?: string): string | null {
   const d = toDate(value);
   if (!d) return null;
+  if (!timeZone) {
+    // No Intl here: some phone engines lack formatToParts.
+    const two = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  }
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',

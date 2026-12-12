@@ -118,6 +118,22 @@ describe('the change feed', () => {
     expect(Object.values(quiet.rows).flat()).toEqual([]);
   });
 
+  it('brings attention items as they are raised and resolved', async () => {
+    const w = await world();
+    const first = await sync(w.owner, w.companyId);
+    const { id } = await one<{ id: string }>('postgres', `insert into attention_items (company_id, kind, title) values ($1, 'booking', 'Call back') returning id`, [w.companyId]);
+
+    const raised = await sync(w.owner, w.companyId, first.cursor);
+    expect(raised.rows.attention_items).toEqual([expect.objectContaining({ id, resolved_at: null })]);
+
+    const quiet = await sync(w.owner, w.companyId, raised.cursor);
+    expect(quiet.rows.attention_items ?? []).toEqual([]);
+
+    await one(w.owner, `select acknowledge_attention($1, true)`, [id]);
+    const done = await sync(w.owner, w.companyId, quiet.cursor);
+    expect(done.rows.attention_items).toEqual([expect.objectContaining({ id, resolved_at: expect.any(String) })]);
+  });
+
   it('never skips a transaction that commits after a sync', async () => {
     const w = await world();
     const start = await sync(w.owner, w.companyId);

@@ -76,6 +76,16 @@ same cursor is always safe.
   `billing_lock`) and the reason in `details`. Show it to the person; never
   drop it.
 
+## Being woken
+
+The server cannot push to the app, so the phone registers its push token with
+the [relay](../relay/README.md) and writes the id and secret it gets back into
+its own row of `devices` (`relay_device_id`, `relay_secret`). The server pings
+when an urgent attention item goes unacknowledged. The push says only how many
+items wait; the phone reads them from the feed (`attention_items`) and clears
+one with `acknowledge_attention(item, resolve)`. On disconnect it revokes at
+the relay and sets `revoked_at`.
+
 ## Files
 
 One private bucket, `company-files`; the first folder is the company id.

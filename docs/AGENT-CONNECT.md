@@ -93,7 +93,7 @@ its default domain doesn't serve web pages.
 Pages. The installer sets the site URL to
 
 ```
-https://context-aware-llc.github.io/Open-Construction-Project-/s/<server host>/<publishable key>
+https://connect.pocketsecretary.io/s/<server host>/<publishable key>
 ```
 
 and the page reads the server and its public key from its own path. The

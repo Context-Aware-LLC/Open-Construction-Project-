@@ -40,7 +40,7 @@ const ownerEmail = arg('owner-email');
 const companyName = arg('company');
 const currency = arg('currency', 'USD');
 const timeZone = arg('time-zone', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-const consentBase = arg('consent-base', 'https://context-aware-llc.github.io/Open-Construction-Project-').replace(/\/$/, '');
+const consentBase = arg('consent-base', 'https://connect.pocketsecretary.io').replace(/\/$/, '');
 
 function log(step, ok, extra = {}) {
   console.log(JSON.stringify({ step, ok, ...extra }));

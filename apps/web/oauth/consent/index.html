@@ -274,7 +274,7 @@ function signIn() {
       // Owners only: never create an account here.
       await call('/auth/v1/otp', { method: 'POST', body: { email, create_user: false }, auth: false });
       $('email-form').hidden = true; $('code-form').hidden = false; $('code').focus(); $('error').hidden = true;
-    } catch (e) { fail(e.message); }
+    } catch (e) { fail(/signups not allowed/i.test(e.message) ? 'No business on this server uses that email. Enter the owner’s email.' : e.message); }
   };
   $('code-form').onsubmit = async (ev) => {
     ev.preventDefault();

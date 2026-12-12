@@ -227,7 +227,9 @@ async function mcpWorks(server) {
       `The MCP endpoint did not ask for sign-in (${res.status}).`,
       target === 'db-url'
         ? 'Copy supabase/functions/mcp into the self-hosted volumes/functions/mcp, set FUNCTIONS_VERIFY_JWT=false in its .env, and restart the functions service.'
-        : 'Is the mcp function deployed with JWT verification off?'
+        : target === 'local'
+          ? 'The local functions container may have stopped. Run: pnpm exec supabase stop, then pnpm db:start.'
+          : 'Is the mcp function deployed with JWT verification off?'
     );
   }
   const metadata = await (await fetch(metadataUrl)).json().catch(() => null);

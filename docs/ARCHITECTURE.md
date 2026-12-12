@@ -126,6 +126,10 @@ ten for confirming an automatic clock-out. If no agent acknowledges it by
 then, `pg_cron` runs `private.ping_phones()` each minute, which asks the relay
 to wake the owner's registered phones, at most three times, 15 minutes apart.
 The ping carries no content: the phone fetches what to show from the server.
+The relay is a Firebase function in Pocket Secretary's project, because the
+app's push credentials live there; its source and what it keeps are in
+[relay/](../relay/README.md). The migrations point `relay_url` at it, and only
+a phone that registered with it is ever pinged.
 
 ## Phone companion
 

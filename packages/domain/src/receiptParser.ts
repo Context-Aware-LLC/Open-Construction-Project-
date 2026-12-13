@@ -300,6 +300,8 @@ const TRADE_SUFFIX =
 export interface MerchantHint {
   name: string;
   patterns: readonly RegExp[];
+  // Tried only after the shipped list: a town name a chain's receipt may carry.
+  fallback?: boolean;
 }
 
 const MERCHANT_HINTS: readonly MerchantHint[] = [
@@ -392,7 +394,8 @@ function matchHint(blocks: ReceiptBlock[], learned: LearnedHint[], extra: readon
   for (const { token, name } of learned) {
     if (tokens.has(token)) return name;
   }
-  for (const { name, patterns } of [...extra, ...MERCHANT_HINTS]) {
+  const ordered = [...extra.filter((h) => !h.fallback), ...MERCHANT_HINTS, ...extra.filter((h) => h.fallback)];
+  for (const { name, patterns } of ordered) {
     if (patterns.some((p) => p.test(haystack))) return name;
   }
   return undefined;

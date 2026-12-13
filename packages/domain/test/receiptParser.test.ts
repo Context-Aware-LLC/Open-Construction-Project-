@@ -149,3 +149,18 @@ describe('merchants a caller supplies', () => {
     expect(parseReceipt(blocks, [{ token: 'marin', name: 'The corner shop' }], extra).merchant).toBe('The corner shop');
   });
 });
+
+describe('a caller’s fallback merchant', () => {
+  const extra = [{ name: 'Springfield Supply', patterns: [/springfield/i], fallback: true }];
+  const merchant = (...lines: string[]) =>
+    parseReceipt(
+      lines.map((text, i) => ({ text, frame: { x: 20, y: i * 40, width: 300, height: 20 } })),
+      [],
+      extra
+    ).merchant;
+
+  it('gives way to a shipped chain, and still names its own receipts', () => {
+    expect(merchant('COSTCO WHOLESALE', 'SPRINGFIELD', 'TOTAL $17.43')).toBe('Costco');
+    expect(merchant('SPRINGFIELD', 'TOTAL $17.43')).toBe('Springfield Supply');
+  });
+});

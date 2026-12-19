@@ -52,6 +52,9 @@ export interface ParsedReceipt {
   // Best-effort merchant from the top of the receipt. Often wrong; always
   // user-editable on the confirm screen.
   merchant?: string;
+  // What was bought, as printed under the receipt's "Description" heading.
+  // Undefined when there is no such heading: nothing is guessed from other text.
+  description?: string;
   // 'high' when the total was found via a labelled anchor; 'low' when guessed by
   // fallback or not found. The capture flow routes 'low' straight to the manual
   // form (blank amount) rather than prefilling a number we don't trust.
@@ -449,6 +452,96 @@ function pickMerchant(blocks: ReceiptBlock[], learned: LearnedHint[], extra: rea
   return undefined;
 }
 
+// The heading over the item names on a supply house's receipt. ML Kit misreads a
+// letter now and then ("DEGCRIPTION"). Either the heading stands alone on its
+// line, or the text follows it after a colon.
+const DESCRIPTION_LABEL = /^\W*de[sg5]cr[il1]pt[il1][o0]n\s*(?::\s*(.*))?$/i;
+
+// The sums under the items. Narrower than EXCLUDE, whose "tip" and "change" are
+// also words in real item names.
+const ITEMS_END = /t[o0]tal\b|\btax(?:able)?\b|\bcash\b|\bbalance\b/i;
+
+// The form's field is one line and the text can end up on an invoice.
+const MAX_DESCRIPTION = 200;
+
+interface PlacedLine {
+  text: string;
+  // Along the printed line, and down the receipt, whichever way the photo is turned.
+  start: number;
+  end: number;
+  top: number;
+  size: number;
+}
+
+// An item's name: has words, and isn't an amount, a date line or the next heading.
+function isItemText(text: string): boolean {
+  if (DESCRIPTION_LABEL.test(text)) return false;
+  if (/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(text)) return false;
+  if (/^\W*\$?\s*\d+[.,]\s?\d{2}\b/.test(text)) return false;
+  return /[a-z]{3}/i.test(text);
+}
+
+// The item names under the "Description" heading, joined into one line. Reads
+// down the heading's own column, so prices and units beside it stay out, and
+// stops at the first real gap, which is where the items end.
+//
+// A photo taken sideways has tall, narrow frames: the receipt then runs along x.
+// Which way it runs comes from the total, which always prints below the items.
+function pickDescription(blocks: ReceiptBlock[]): string | undefined {
+  const lines = blocks.flatMap((b) => b.text.split('\n').map((l) => l.trim()));
+  for (const line of lines) {
+    const inline = DESCRIPTION_LABEL.exec(line)?.[1]?.trim();
+    if (inline && isItemText(inline)) return joinItems([inline]);
+  }
+
+  const heading = blocks.find((b) => b.frame && b.text.split('\n').some((l) => DESCRIPTION_LABEL.test(l.trim())));
+  if (!heading?.frame) return undefined;
+  const hf = heading.frame;
+  const headingLines = heading.text.split('\n').length;
+  const sideways = hf.height / headingLines > hf.width || (headingLines > 1 && hf.height > hf.width * 2);
+  const downOf = (f: ReceiptFrame) => (sideways ? f.x : f.y);
+
+  const totals = blocks.filter((b) => b.frame && /t[o0]tal/i.test(b.text)).map((b) => downOf(b.frame!));
+  const after = totals.filter((v) => v > downOf(hf)).length;
+  const flip = totals.length > 0 && after * 2 < totals.length ? -1 : 1;
+
+  const placed: PlacedLine[] = [];
+  for (const { text, frame: f } of blocks) {
+    if (!f) continue;
+    const parts = text.split('\n');
+    const depth = sideways ? f.width : f.height;
+    const size = depth / parts.length;
+    const first = flip === 1 ? downOf(f) : -(downOf(f) + depth);
+    const start = sideways ? f.y : f.x;
+    const end = start + (sideways ? f.height : f.width);
+    parts.forEach((part, i) => placed.push({ text: part.trim(), start, end, top: first + i * size, size }));
+  }
+
+  const head = placed.find((l) => DESCRIPTION_LABEL.test(l.text))!;
+  const column = placed
+    .filter((l) => l.top > head.top && l.start < head.end && l.end > head.start)
+    .sort((a, b) => a.top - b.top);
+  const items: string[] = [];
+  let last = head;
+  for (const line of column) {
+    if (ITEMS_END.test(line.text) || line.top - last.top > 3 * Math.max(line.size, last.size)) break;
+    if (isItemText(line.text)) items.push(line.text);
+    last = line;
+  }
+  return joinItems(items);
+}
+
+function joinItems(items: string[]): string | undefined {
+  let out = '';
+  for (const raw of items) {
+    const item = raw.replace(/^[^\w(.]+/, '').replace(/\s+/g, ' ').trim();
+    const next = out ? `${out}, ${item}` : item.slice(0, MAX_DESCRIPTION);
+    if (next.length > MAX_DESCRIPTION) break;
+    out = next;
+  }
+  return out || undefined;
+}
+
 // `learned` carries the user's own merchant corrections (see LearnedHint). It is
 // passed in rather than imported so this file keeps its purity —
 // the caller owns the storage, this owns the matching.
@@ -464,5 +557,6 @@ export function parseReceipt(
   const tokens = allMoneyTokens(lines);
   const { total, confidence } = pickTotal(lines, tokens);
   const merchant = pickMerchant(blocks, learned, extra);
-  return { total, merchant, confidence };
+  const description = pickDescription(blocks);
+  return { total, merchant, ...(description ? { description } : {}), confidence };
 }

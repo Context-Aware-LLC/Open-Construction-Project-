@@ -164,3 +164,60 @@ describe('a caller’s fallback merchant', () => {
     expect(merchant('SPRINGFIELD', 'TOTAL $17.43')).toBe('Springfield Supply');
   });
 });
+
+describe('parseReceipt — description', () => {
+  // An upright supply-house receipt; the item names start left of their heading.
+  const upright: ReceiptBlock[] = [
+    { text: 'ORDER 1001', frame: { x: 900, y: 100, width: 250, height: 40 } },
+    { text: 'DESCRIPTION', frame: { x: 300, y: 600, width: 270, height: 45 } },
+    { text: 'UNITS', frame: { x: 900, y: 600, width: 120, height: 45 } },
+    { text: '|COPPER ELBOW 1/2"', frame: { x: 0, y: 660, width: 560, height: 50 } },
+    { text: 'DRILL TIP 3/8\nPIPE STRAP 10PK', frame: { x: 0, y: 715, width: 540, height: 110 } },
+    { text: '8.59 /EA', frame: { x: 1400, y: 660, width: 150, height: 40 } },
+    { text: '** PAID IN FULL **', frame: { x: 150, y: 2400, width: 300, height: 40 } },
+    { text: 'TOTAL', frame: { x: 1280, y: 2600, width: 200, height: 50 } },
+    { text: '18.49', frame: { x: 1700, y: 2600, width: 130, height: 50 } },
+  ];
+  const items = 'COPPER ELBOW 1/2", DRILL TIP 3/8, PIPE STRAP 10PK';
+
+  it('joins the items under the heading and leaves out prices and the footer', () => {
+    expect(parseReceipt(upright)).toMatchObject({ description: items, total: 18.49 });
+  });
+
+  it('reads the same receipt photographed sideways, either way round', () => {
+    const turn = (clockwise: boolean) =>
+      upright.map(({ text, frame: f }) => ({
+        text,
+        frame: clockwise
+          ? { x: 3000 - f!.y - f!.height, y: f!.x, width: f!.height, height: f!.width }
+          : { x: f!.y, y: 2000 - f!.x - f!.width, width: f!.height, height: f!.width },
+      }));
+    expect(parseReceipt(turn(true)).description).toBe(items);
+    expect(parseReceipt(turn(false)).description).toBe(items);
+  });
+
+  it('reads a heading and its items merged into one block, with a misread letter', () => {
+    const blocks = [{ text: 'DEGCRIPTION\nBOLT SET\nANGLE VALVE', frame: { x: 30, y: 700, width: 560, height: 160 } }];
+    expect(parseReceipt(blocks).description).toBe('BOLT SET, ANGLE VALVE');
+  });
+
+  it('reads text printed after the label', () => {
+    expect(parseReceipt([{ text: 'Description: Fence stain' }]).description).toBe('Fence stain');
+  });
+
+  it('stops at the sums when they follow with no gap', () => {
+    const lines = ['Description', 'Wood glue', 'Subtotal', 'Store policy'];
+    expect(parseReceipt(lines.map((l, i) => block(l, 20, i * 40, 300))).description).toBe('Wood glue');
+  });
+
+  it('keeps whole items within the length limit', () => {
+    const lines = ['Description', ...Array.from({ length: 20 }, () => 'PRESSURE TREATED BOARD')];
+    const description = parseReceipt(lines.map((l, i) => block(l, 20, i * 40, 300))).description!;
+    expect(description.length).toBeLessThanOrEqual(200);
+    expect(description.endsWith('BOARD')).toBe(true);
+  });
+
+  it('stays blank without the heading', () => {
+    expect(parseReceipt([block('WOOD GLUE 8.99', 20, 0), block('TOTAL 8.99', 20, 40)])).not.toHaveProperty('description');
+  });
+});

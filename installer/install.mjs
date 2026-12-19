@@ -263,6 +263,24 @@ async function mcpWorks(server) {
   return mcp;
 }
 
+// Nobody but the owner gets an account: the installer makes it, so sign-ups stay off.
+async function signupsClosed(server) {
+  const res = await fetch(`${server.url}/auth/v1/settings`, { headers: { apikey: server.publishableKey } });
+  if (!res.ok) fail('signups_closed', `The sign-in settings could not be read (${res.status}).`);
+  if ((await res.json()).disable_signup !== true) {
+    fail(
+      'signups_closed',
+      'Strangers can make accounts on this server.',
+      target === 'db-url'
+        ? 'Set GOTRUE_DISABLE_SIGNUP=true in its .env (DISABLE_SIGNUP in the stock Docker setup) and restart.'
+        : target === 'local'
+          ? 'Restart the local stack to load supabase/config.jsonc: pnpm exec supabase stop, then pnpm db:start.'
+          : 'Run the installer again without --check-only to push the sign-in settings.'
+    );
+  }
+  log('signups_closed', true);
+}
+
 // Signed-out requests must see nothing.
 async function lockedToStrangers(server) {
   const res = await fetch(`${server.url}/rest/v1/customers?select=id&limit=1`, { headers: { apikey: 'not-a-key' } });
@@ -346,6 +364,7 @@ async function main() {
   }
   const h = await health(server);
   await lockedToStrangers(server);
+  await signupsClosed(server);
   const mcpUrl = await mcpWorks(server);
 
   if (checkOnly) {

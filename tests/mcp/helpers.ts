@@ -21,7 +21,7 @@ const status = server();
 
 export const API = status.API_URL!;
 export const MCP_URL = `${API}/functions/v1/mcp`;
-const publishable = status.PUBLISHABLE_KEY!;
+export const publishable = status.PUBLISHABLE_KEY!;
 const secret = status.SECRET_KEY!;
 const REDIRECT = 'http://localhost:9999/callback';
 

@@ -3,9 +3,24 @@
 // work, prepares an invoice and gets attention items; unauthorized actions
 // are refused by the database; revoking a connection blocks the next call.
 import { describe, expect, it } from 'vitest';
-import { API, connect, MCP_URL, owner, rest } from './helpers.ts';
+import { API, connect, MCP_URL, owner, publishable, rest } from './helpers.ts';
 
 describe('signing in', () => {
+  it('a stranger cannot make an account', async () => {
+    const email = `stranger-${Date.now()}@example.test`;
+    for (const [path, body] of [
+      ['signup', { email, password: 'a-long-enough-password' }],
+      ['otp', { email, create_user: true }],
+    ] as const) {
+      const res = await fetch(`${API}/auth/v1/${path}`, {
+        method: 'POST',
+        headers: { apikey: publishable, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect([path, res.status, (await res.json()).error_code]).toEqual([path, 422, 'signup_disabled']);
+    }
+  });
+
   it('an unsigned request gets the OAuth challenge that points at this server’s authorization server', async () => {
     const res = await fetch(MCP_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     expect(res.status).toBe(401);

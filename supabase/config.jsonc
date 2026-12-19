@@ -202,8 +202,8 @@
     // Allows refresh tokens to be reused after expiry, up to the specified interval in seconds.
     // Requires enable_refresh_token_rotation = true.
     "refresh_token_reuse_interval": 10,
-    // Allow/disallow new user signups to your project. Existing users can still sign in.
-    "enable_signup": true,
+    // Off: the installer makes the owner's account, and nobody else gets one.
+    "enable_signup": false,
     // Allow/disallow anonymous sign-ins to your project.
     "enable_anonymous_sign_ins": false,
     // Allow/disallow testing manual linking of accounts

@@ -50,7 +50,7 @@ The installer applies the database migrations, pushes the auth settings
 (OAuth server and dynamic client registration, for agents to connect), points
 sign-in at the consent page, deploys the MCP endpoint and the phone pairing
 function, runs a health check,
-confirms a signed-out request reads nothing, checks the MCP endpoint answers
+confirms a signed-out request reads nothing and sign-ups are closed, checks the MCP endpoint answers
 with its sign-in challenge, creates the owner account and company, checks
 file storage, and makes a one-time pairing code for the owner's phone. It is safe to run again: it reuses the owner and company it
 finds.
@@ -97,7 +97,8 @@ node installer/install.mjs --target db-url --api-url http://<host>:8000 \
 
 The installer can't reach into the Docker host, so two things are yours:
 
-- In its `.env`, set `GOTRUE_OAUTH_SERVER_ENABLED=true`,
+- In its `.env`, set `GOTRUE_DISABLE_SIGNUP=true`
+  (`DISABLE_SIGNUP` in the stock setup), `GOTRUE_OAUTH_SERVER_ENABLED=true`,
   `GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION=true`,
   `GOTRUE_SITE_URL` to the value the installer prints (`set_in_env`) and
   `FUNCTIONS_VERIFY_JWT=false`.

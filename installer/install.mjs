@@ -5,6 +5,8 @@
 //   node installer/install.mjs --target cloud  --project-ref <ref> --owner-email <email> --company "<name>" [--currency USD] [--time-zone America/Los_Angeles]
 //   node installer/install.mjs --target db-url --api-url <url> --owner-email <email> --company "<name>"   (Docker / any Postgres; needs SUPABASE_DB_URL)
 //   node installer/install.mjs --target local  --owner-email <email> --company "<name>"                  (the CLI's local stack, for development)
+//   --yes  cloud/db-url: the owner agreed to installing into this project. Without it
+//          the Supabase CLI refuses to change a hosted project from an agent's session.
 //   node installer/install.mjs --check-only ...   (health check an existing install; changes nothing)
 //
 // Agents connect at <url>/functions/v1/mcp. The owner approves them on the
@@ -36,6 +38,7 @@ const flag = (name) => args.includes(`--${name}`);
 
 const target = arg('target', 'cloud');
 const checkOnly = flag('check-only');
+const consent = flag('yes') ? ['--yes'] : [];
 const ownerEmail = arg('owner-email');
 const companyName = arg('company');
 const currency = arg('currency', 'USD');
@@ -78,6 +81,23 @@ function supabase(cliArgs, env = {}) {
   // argument so a connection string's & or a space can't split it.
   const quote = (a) => (/^[\w@./:=-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
   return execSync(['npx', ...all].map(quote).join(' '), options);
+}
+
+// What went wrong, from a failed CLI call. The CLI reports errors as JSON on
+// stdout when an agent runs it, and as text on stderr otherwise.
+function cliError(err) {
+  for (const line of String(err.stdout ?? '').trim().split('\n').reverse()) {
+    try {
+      const { error } = JSON.parse(line);
+      if (error?.code === 'HostedMutationConsentRequiredError') {
+        return `${error.message} Tell the owner which project this is; once they agree, run the same command with --yes.`;
+      }
+      if (error?.message) return [error.message, error.suggestion].filter(Boolean).join(' ');
+    } catch {
+      // not JSON
+    }
+  }
+  return String(err.stderr || err.message).trim().split('\n').slice(-5).join(' ');
 }
 
 async function http(cfg, method, path, body) {
@@ -156,13 +176,13 @@ async function applySchema(server) {
     if (target === 'local') supabase(['migration', 'up', '--local']);
     else if (target === 'cloud') {
       supabase(['link', '--project-ref', server.ref]);
-      supabase(['db', 'push', '--remote', '--include-all']);
+      supabase(['db', 'push', '--remote', '--include-all', ...consent]);
       // Auth settings in supabase/config.jsonc: the OAuth server and dynamic
       // client registration that agents connect through.
-      supabase(['config', 'push', `--remote=${server.ref}`]);
-    } else supabase(['db', 'push', `--remote=${server.dbUrl}`, '--include-all']);
+      supabase(['config', 'push', `--remote=${server.ref}`, ...consent]);
+    } else supabase(['db', 'push', `--remote=${server.dbUrl}`, '--include-all', ...consent]);
   } catch (err) {
-    fail('schema', 'Applying the database migrations failed.', String(err.stderr ?? err.message).split('\n').slice(-5).join(' '));
+    fail('schema', 'Applying the database migrations failed.', cliError(err));
   }
   log('schema', true);
 }
@@ -198,9 +218,9 @@ async function agentSignIn(server) {
     // for a session. Both check sign-in themselves.
     for (const fn of ['mcp', 'pair']) {
       try {
-        supabase(['functions', 'deploy', fn, `--remote=${server.ref}`, '--no-verify-jwt', '--use-api']);
+        supabase(['functions', 'deploy', fn, `--remote=${server.ref}`, '--no-verify-jwt', '--use-api', ...consent]);
       } catch (err) {
-        fail('agent_sign_in', `Deploying the ${fn} function failed.`, String(err.stderr ?? err.message).split('\n').slice(-5).join(' '));
+        fail('agent_sign_in', `Deploying the ${fn} function failed.`, cliError(err));
       }
     }
   }

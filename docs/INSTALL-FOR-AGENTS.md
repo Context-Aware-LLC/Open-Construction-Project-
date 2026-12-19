@@ -15,13 +15,16 @@ key or token.
 4. **For Supabase Cloud, a personal access token.** This is the one step only
    they can do: they create it at
    <https://supabase.com/dashboard/account/tokens> and give it to you. Put it in
-   the environment as `SUPABASE_ACCESS_TOKEN`; don't paste it into a file.
+   the environment as `SUPABASE_ACCESS_TOKEN`; don't paste it into a file. It can be limited to
+   the one project, with read and write access and a short expiry. Creating the
+   project with the commands below needs a token for the whole organization.
 
 ## Steps (Supabase Cloud)
 
 ```sh
 git clone https://github.com/Context-Aware-LLC/Open-Construction-Project-.git
 cd Open-Construction-Project-
+pnpm install          # no pnpm? npm install -g pnpm
 ```
 
 If the owner has no project yet, create one (free tier allows two). It asks for
@@ -32,12 +35,15 @@ npx supabase projects list                     # find their org id
 npx supabase projects create "open-construction" --org-id <org> --region <region> --db-password <generated>
 ```
 
-The project ref is the id in its URL. Then install:
+The project ref is the id in its URL. The install changes that project's
+database and sign-in settings, so tell the owner which project it is, by name,
+and get their OK. `--yes` passes that OK on; without it the Supabase CLI refuses
+to change a hosted project from an agent's session. Then install:
 
 ```sh
 node installer/install.mjs --target cloud --project-ref <ref> \
   --owner-email <email> --company "<business name>" \
-  --currency USD --time-zone America/Los_Angeles
+  --currency USD --time-zone America/Los_Angeles --yes
 ```
 
 The installer applies the database migrations, pushes the auth settings
@@ -86,7 +92,7 @@ export SUPABASE_DB_URL=postgres://postgres:<password>@<host>:5432/postgres
 export SUPABASE_SERVICE_KEY=<the SERVICE_ROLE_KEY from its .env>
 export SUPABASE_PUBLISHABLE_KEY=<the ANON_KEY from its .env>
 node installer/install.mjs --target db-url --api-url http://<host>:8000 \
-  --owner-email <email> --company "<business name>"
+  --owner-email <email> --company "<business name>" --yes
 ```
 
 The installer can't reach into the Docker host, so two things are yours:

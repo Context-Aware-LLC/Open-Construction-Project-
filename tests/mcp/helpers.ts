@@ -6,8 +6,18 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
-const cli = join(dirname(createRequire(import.meta.url).resolve('supabase/package.json')), 'dist', 'supabase.js');
-const status = JSON.parse(execFileSync(process.execPath, [cli, 'status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as Record<string, string>;
+// The local stack, or a throwaway hosted project when SUPABASE_URL,
+// SUPABASE_PUBLISHABLE_KEY and SUPABASE_SERVICE_KEY are set. Never a server
+// with real books: the tests add owners and companies and leave them there.
+function server(): Record<string, string> {
+  const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_KEY } = process.env;
+  if (SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY && SUPABASE_SERVICE_KEY) {
+    return { API_URL: SUPABASE_URL, PUBLISHABLE_KEY: SUPABASE_PUBLISHABLE_KEY, SECRET_KEY: SUPABASE_SERVICE_KEY };
+  }
+  const cli = join(dirname(createRequire(import.meta.url).resolve('supabase/package.json')), 'dist', 'supabase.js');
+  return JSON.parse(execFileSync(process.execPath, [cli, 'status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+}
+const status = server();
 
 export const API = status.API_URL!;
 export const MCP_URL = `${API}/functions/v1/mcp`;

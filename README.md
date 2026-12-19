@@ -14,8 +14,9 @@ It is **self-hosted by default**. The server runs in your own free
 Your customer data never passes through our servers.
 
 > **Status: early.** The database, shared business logic, export and restore,
-> the installer and the MCP server are built and tested. The phone companion
-> and the web desk come next. See the [roadmap](#roadmap).
+> the installer, the MCP server and the phone companion are built and tested.
+> The companion reaches the Pocket Secretary app in a coming update. The web
+> desk comes next. See the [roadmap](#roadmap).
 
 ## What's here
 
@@ -71,8 +72,8 @@ pnpm web             # the consent page on http://127.0.0.1:3000
 ## Roadmap
 
 1. **Foundation** — schema, RLS, billing lock, shared logic, export bundle, installer. *Built.*
-2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo. *Built; the phone relay is next.*
-3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud. *Server side built: pairing, change feed, settings, import.*
+2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo. *Built.*
+3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud. *Built and tested on a phone; not in a released app version yet.*
 4. **Web desk** — review, fix, invoice.
 5. **Release** — security, compatibility and reliability validation on Supabase Cloud and Docker.
 

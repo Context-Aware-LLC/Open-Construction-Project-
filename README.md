@@ -16,8 +16,8 @@ Your customer data never passes through our servers.
 > **Status: early.** The database, shared business logic, export and restore,
 > the installer, the MCP server and the phone companion are built and tested.
 > The companion reaches the Pocket Secretary app in a coming update. The web
-> desk has its first page, the evening review; billing and the other screens
-> come next. See the [roadmap](#roadmap).
+> desk has the evening review and billing (draft, issue, PDF, sent, paid,
+> void); the other screens come next. See the [roadmap](#roadmap).
 
 ## What's here
 
@@ -27,10 +27,11 @@ Your customer data never passes through our servers.
 | `packages/domain/` | The one copy of the hours, money and work-segment math, in pure TypeScript for Deno, browsers, Node and React Native |
 | `packages/client/` | The queries and writes the MCP server and the web desk share: pricing, invoice drafts, the review, change history and undo |
 | `packages/export/` | The export bundle: full export, verified restore, and moves between servers |
-| `supabase/functions/mcp/` | The MCP server agents connect to: OAuth 2.1 sign-in, 42 tools, filtered by the level the owner picked |
+| `supabase/functions/mcp/` | The MCP server agents connect to: OAuth 2.1 sign-in, 44 tools, filtered by the level the owner picked |
+| `supabase/functions/document/` | Draws an invoice or work report as a PDF, in the business's own look |
 | `supabase/functions/pair/` | Swaps a phone's one-time pairing code for an owner session |
 | `apps/web/` | The page where the owner approves an agent, changes its level or disconnects it |
-| `apps/desk/` | The web desk: the owner checks the day, fixes punches and expenses, drafts invoices and undoes agent changes |
+| `apps/desk/` | The web desk: the owner checks the day, fixes punches and expenses, drafts, issues and downloads invoices and work reports, and undoes agent changes |
 | `installer/` | A scripted install that an agent can run and verify end to end |
 | `tests/db/`, `tests/mcp/` | Contract tests against a real local Supabase: tenancy, permission levels, billing lock, audit and undo, attention, export round trip, and every MCP tool over real OAuth |
 | `tests/desk/` | The owner's evening on the web desk, in a real browser |
@@ -81,7 +82,7 @@ pnpm test:e2e        # the desk in a real browser (first: pnpm exec playwright i
 1. **Foundation** — schema, RLS, billing lock, shared logic, export bundle, installer. *Built.*
 2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo. *Built.*
 3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud. *Built and tested on a phone; not in a released app version yet.*
-4. **Web desk** — review, fix, invoice. *The evening review is built; billing and the other screens are next.*
+4. **Web desk** — review, fix, invoice. *The evening review and billing are built; the other screens are next.*
 5. **Release** — security, compatibility and reliability validation on Supabase Cloud and Docker.
 
 ## License

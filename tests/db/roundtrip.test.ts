@@ -13,6 +13,8 @@ import {
   exportCompany,
   readBundle,
   restoreBundle,
+  sha256,
+  toJsonl,
   uploadFile,
   validateBundle,
   writeBundle,
@@ -147,6 +149,34 @@ describe('export → restore round trip', () => {
 
     // A second restore into the same company is refused.
     expect(await failure(restoreBundle(cfg, bundle, { targetCompanyId: target, ownerUserId: ownerId }))).toMatch(/not_empty|Restore into a company/);
+  });
+
+  it('an older bundle, from before “sent to customer” was recorded, counts issued documents as sent when they were issued', async () => {
+    const source = await world();
+    const inv = await draftInvoiceWithPunch(source.owner, source, await finishedPunch(source.owner, source.companyId, source.jobId));
+    await one(source.owner, `update invoices set status = 'sent' where id = $1`, [inv]);
+    await draftInvoiceWithPunch(source.owner, source, await finishedPunch(source.owner, source.companyId, source.jobId));
+    const fresh = await exportCompany(cfg, source.companyId);
+    expect(fresh.data.invoices!.every((i) => 'delivered_at' in i && i.delivered_at === null)).toBe(true);
+    const invoices = fresh.data.invoices!.map(({ delivered_at: _, ...rest }) => rest);
+    const legacy: Bundle = {
+      ...fresh,
+      data: { ...fresh.data, invoices },
+      manifest: { ...fresh.manifest, tables: { ...fresh.manifest.tables, invoices: { ...fresh.manifest.tables.invoices!, sha256: sha256(toJsonl(invoices)) } } },
+    };
+    await as('postgres', async (q) => {
+      await q(`select set_config('app.import', 'on', true)`);
+      await q(`delete from companies where id = $1`, [source.companyId]);
+    });
+
+    const ownerId = await makeUser('owner-legacy');
+    const owner = { userId: ownerId };
+    const { create_company: target } = await one<{ create_company: string }>(owner, `select create_company('Legacy')`);
+    expect((await restoreBundle(cfg, legacy, { targetCompanyId: target, ownerUserId: ownerId })).ok).toBe(true);
+    expect(await rows(owner, `select status, delivered_at = issued_at as sent_when_issued, delivered_at is null as unsent from invoices where company_id = $1 order by status desc`, [target])).toEqual([
+      { status: 'sent', sent_when_issued: true, unsent: false },
+      { status: 'draft', sent_when_issued: null, unsent: true },
+    ]);
   });
 
   it('rolls everything back when the result does not match the manifest', async () => {

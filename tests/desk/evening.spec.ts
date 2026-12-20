@@ -91,16 +91,21 @@ test('the owner reviews the day an agent recorded', async ({ page }) => {
   await expect(today.getByText('8.5 h · 1 job · $84.00 expenses')).toBeVisible();
   await expect(today.getByText('8:00 AM to 4:30 PM')).toBeVisible();
 
-  // Bill it. The desk and the agent name the same total.
+  // Bill it: the draft opens. The desk and the agent name the same total.
   const bill = block(page, 'Ready to bill');
   await bill.getByRole('button', { name: 'Draft invoice for Kitchen' }).click();
-  const draft = bill.getByRole('listitem').filter({ hasText: 'Invoice draft, Kitchen' });
-  await expect(draft).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Invoice, Kitchen' })).toBeVisible();
   const { items } = await agent.call('list_documents', { kind: 'invoice', job_id: kitchen });
   const doc = await agent.call('get_document', { kind: 'invoice', id: items[0].id });
   expect(doc.total).toBe(8.5 * 65 + 84);
+  await expect(page.getByText(doc.total_text, { exact: true }).first()).toBeVisible();
+
+  // Back on the review, the draft waits there with a way in.
+  await page.getByRole('link', { name: 'Review', exact: true }).click();
+  const draft = block(page, 'Ready to bill').getByRole('listitem').filter({ hasText: 'Invoice draft, Kitchen' });
   await expect(draft).toContainText(doc.total_text);
-  await expect(today.getByText('On an invoice or report')).toHaveCount(2);
+  await expect(draft.getByRole('link', { name: /^Review and issue/ })).toBeVisible();
+  await expect(block(page, 'Today').getByText('On an invoice or report')).toHaveCount(2);
 
   // Undo the misspelling.
   const changes = block(page, 'Agent changes today');
@@ -150,5 +155,101 @@ test('fits a phone without sideways scrolling', async ({ page }) => {
   await page.getByRole('button', { name: 'Add a break' }).click();
   await block(page, 'Agent changes today').getByRole('button', { name: 'See' }).click();
   await expect(page.getByLabel('Break 1 start')).toBeVisible();
+  expect(await fits()).toBe(true);
+});
+
+test('the owner finishes a draft, issues it, sends the PDF and gets paid', async ({ page }) => {
+  const { o, agent, kitchen } = await evening();
+  await signIn(page, o);
+  await page.getByRole('button', { name: 'Right: Fence' }).click();
+  await page.getByRole('button', { name: 'Draft invoice for Kitchen' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Invoice, Kitchen' })).toBeVisible();
+
+  // The draft: a trip charge, a discount that can't overshoot, a note.
+  await page.getByRole('button', { name: 'Add your own line' }).click();
+  await page.getByLabel('What it’s for').fill('Trip charge');
+  await page.getByLabel('Amount').fill('25');
+  await page.getByRole('button', { name: 'Add line' }).click();
+  await expect(page.getByText('Trip charge')).toBeVisible();
+  await page.getByRole('button', { name: 'Add your own line' }).click();
+  await page.getByLabel('What it’s for').fill('Too generous');
+  await page.getByLabel('Amount').fill('-5000');
+  await page.getByRole('button', { name: 'Add line' }).click();
+  await expect(page.getByRole('alert')).toContainText('less than nothing');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByLabel('Note to the customer').fill('Thanks for the business!');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByText('7.5 h')).toBeVisible();
+
+  // The page as it prints, and a file to download.
+  const preview = page.getByTitle('The PDF as it prints');
+  await expect(preview).toBeVisible();
+  expect(await preview.getAttribute('src')).toMatch(/^blob:/);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download' }).click()]);
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  const { readFile } = await import('node:fs/promises');
+  expect((await readFile((await download.path())!)).subarray(0, 5).toString()).toBe('%PDF-');
+
+  // Issue it from the keyboard: the first press only asks.
+  const issue = page.getByRole('button', { name: 'Issue this invoice' });
+  await issue.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Press again to issue' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/^Issued · Henders/)).toBeVisible();
+  const { items } = await agent.call('list_documents', { kind: 'invoice', job_id: kitchen, status: 'issued' });
+  const doc = await agent.call('get_document', { kind: 'invoice', id: items[0].id });
+  expect(doc).toMatchObject({ status: 'issued', total: 7.5 * 65 + 84 + 25, notes: 'Thanks for the business!', sent_to_customer: null });
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(`Invoice ${doc.number}`);
+  // Issued means locked: no more edits, and the PDF is drawn again as issued.
+  await expect(page.getByRole('button', { name: 'Add your own line' })).toHaveCount(0);
+  await expect(page.getByTitle('The PDF as it prints')).toBeVisible();
+
+  // Nothing says it went out, so the review asks.
+  await page.getByRole('link', { name: 'Review', exact: true }).click();
+  const needs = block(page, 'Needs you');
+  await expect(needs.getByText('issued, not sent to the customer')).toBeVisible();
+  await expect(page.getByText('Needs you: 1')).toBeVisible();
+  await needs.getByRole('button', { name: /^Mark sent/ }).click();
+  await expect(page.getByText('Needs you: 0')).toBeVisible();
+  expect((await agent.call('get_document', { kind: 'invoice', id: doc.id })).sent_to_customer).toMatch(/^20/);
+
+  // Paid, then not after all.
+  await page.getByRole('link', { name: 'Invoices and reports' }).click();
+  await page.getByRole('link', { name: new RegExp(`Invoice ${doc.number}`) }).click();
+  await expect(page.getByText(/^Sent to the customer /)).toBeVisible();
+  await page.getByRole('button', { name: 'Mark this invoice paid' }).click();
+  await page.getByRole('button', { name: 'Press again to mark paid' }).click();
+  await expect(page.getByText(/^Paid · Henders/)).toBeVisible();
+  await page.getByRole('button', { name: 'Mark this invoice unpaid' }).click();
+  await page.getByRole('button', { name: 'Press again to mark unpaid' }).click();
+  await expect(page.getByText(/^Issued · Henders/)).toBeVisible();
+});
+
+test('an unissued draft can be deleted, and the work comes back to bill', async ({ page }) => {
+  const { o } = await evening();
+  await signIn(page, o);
+  await page.getByRole('button', { name: 'Right: Fence' }).click();
+  await page.getByRole('button', { name: 'Draft invoice for Kitchen' }).click();
+  await page.getByRole('button', { name: 'Delete this draft invoice' }).click();
+  await page.getByRole('button', { name: 'Press again to delete' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Invoices and reports' })).toBeVisible();
+  await expect(page.getByText('Nothing yet.')).toBeVisible();
+  await page.getByRole('link', { name: 'Review', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Draft invoice for Kitchen' })).toBeVisible();
+});
+
+test('the billing screens fit a phone', async ({ page }) => {
+  const { o } = await evening();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, o);
+  await page.getByRole('button', { name: 'Right: Fence' }).click();
+  await page.getByRole('button', { name: 'Draft invoice for Kitchen' }).click();
+  await expect(page.getByTitle('The PDF as it prints')).toBeVisible();
+  await page.getByRole('button', { name: 'Add your own line' }).click();
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+  expect(await fits()).toBe(true);
+  await page.getByRole('link', { name: 'Invoices and reports', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Invoices and reports' })).toBeVisible();
   expect(await fits()).toBe(true);
 });

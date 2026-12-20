@@ -104,10 +104,13 @@ The installer can't reach into the Docker host, so two things are yours:
   `GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION=true`,
   `GOTRUE_SITE_URL` to the value the installer prints (`set_in_env`) and
   `FUNCTIONS_VERIFY_JWT=false`.
-- Copy `supabase/functions/mcp` and `supabase/functions/pair` into its
-  `volumes/functions/`.
+- Copy `supabase/functions/mcp`, `supabase/functions/pair` and
+  `supabase/functions/document` into its `volumes/functions/`. `mcp` and
+  `document` import `packages/client` and `packages/domain` by relative path
+  (`../../../packages`), so put the repository's `packages/` folder where that
+  resolves from inside the functions container.
 
-Restart, then run the installer again; its `mcp` and `pair` steps check them. (Docker
+Restart, then run the installer again; its `mcp`, `document` and `pair` steps check them. (Docker
 support is less tested than Supabase Cloud during the early phases.)
 
 ## If a step fails

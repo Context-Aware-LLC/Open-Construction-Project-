@@ -1,9 +1,10 @@
-import { confirmPunch, finishAttention, moneyText, setJobRate, type NeedsItem, type Reason } from '@open-construction/client';
+import { confirmPunch, finishAttention, moneyText, setDelivered, setJobRate, type NeedsItem, type Reason } from '@open-construction/client';
 import { parseAmount } from '@open-construction/domain';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import { clock, shortDay, span } from '../format.ts';
 import { Problem } from '../problem.tsx';
+import { screenHash } from '../server.ts';
 import { useCtx } from '../session.tsx';
 import { Block, useHeading, useSave } from './block.tsx';
 import { ExpenseEditor } from './ExpenseEditor.tsx';
@@ -12,7 +13,7 @@ import { useEditing } from './useEditing.ts';
 import { Who } from './Who.tsx';
 
 type PunchItem = Extract<NeedsItem, { kind: 'punch' }>;
-const keyOf = (i: NeedsItem) => (i.kind === 'punch' ? i.punch.id : i.kind === 'expense' ? i.expense.id : i.kind === 'attention' ? i.id : i.jobId);
+const keyOf = (i: NeedsItem) => (i.kind === 'punch' ? i.punch.id : i.kind === 'expense' ? i.expense.id : i.kind === 'attention' || i.kind === 'unsent' ? i.id : i.jobId);
 
 export function NeedsYou({ query }: { query: UseQueryResult<NeedsItem[]> }) {
   const { heading, settle } = useHeading();
@@ -31,6 +32,7 @@ export function NeedsYou({ query }: { query: UseQueryResult<NeedsItem[]> }) {
             {rows.map((i) => {
               if (i.kind === 'attention') return <Notice key={i.id} item={i} settle={settle} />;
               if (i.kind === 'rate') return <Rate key={i.jobId} item={i} settle={settle} />;
+              if (i.kind === 'unsent') return <Unsent key={i.id} item={i} settle={settle} />;
               if (i.kind === 'expense') return <StrayExpense key={i.expense.id} item={i} open={editing.isOpen(i)} onFix={() => editing.open(i)} onClose={close} />;
               return <OddPunch key={i.punch.id} item={i} open={editing.isOpen(i)} onFix={() => editing.open(i)} onClose={close} settle={settle} />;
             })}
@@ -172,6 +174,33 @@ function Rate({ item, settle }: { item: Extract<NeedsItem, { kind: 'rate' }>; se
         </form>
       </div>
       {save.error && <Problem error={save.error} />}
+    </li>
+  );
+}
+
+// Issued, and nothing says it reached the customer.
+function Unsent({ item, settle }: { item: Extract<NeedsItem, { kind: 'unsent' }>; settle: () => void }) {
+  const ctx = useCtx();
+  const sent = useSave(() => setDelivered(ctx(), item.docKind, item.id, true), settle);
+  return (
+    <li>
+      <div className="row">
+        <div className="what">
+          <a href={screenHash(`${item.docKind}/${item.id}`)}>
+            <strong>{item.title}</strong>
+          </a>
+          <p className="reasons">
+            <span>issued, not sent to the customer</span>
+          </p>
+          <p className="muted">{moneyText(ctx(), item.total)}</p>
+        </div>
+        <div className="actions">
+          <button type="button" className="primary" aria-label={`Mark sent: ${item.title}`} disabled={sent.isPending} onClick={() => sent.mutate()}>
+            Mark sent
+          </button>
+        </div>
+      </div>
+      {sent.error && <Problem error={sent.error} />}
     </li>
   );
 }

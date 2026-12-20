@@ -1,8 +1,9 @@
 // The owner's evening review: what needs them, one day's work, what is ready
 // to bill. (Agent changes, its fourth block, is history.ts.)
 import { punchFlags, toDate, type FlaggablePunch, type PunchFlag } from '../../domain/src/index.ts';
+import { formatInvoiceNumber } from '../../domain/src/index.ts';
 import { all, apply, dayAfter, dayStart, money, must, type Ctx, type Row } from './context.ts';
-import type { Kind } from './drafts.ts';
+import { DOC_TABLES, type Kind } from './drafts.ts';
 import { asPunch, hoursOf, unbilledWork, type Unbilled } from './work.ts';
 
 type Billing = 'unbilled' | 'billed' | 'paid';
@@ -44,7 +45,9 @@ export type NeedsItem =
   // Filed under "no job", so nothing would ever bill it.
   | { kind: 'expense'; expense: ExpenseView }
   | { kind: 'attention'; id: string; title: string; body: string | null; urgent: boolean }
-  | { kind: 'rate'; jobId: string; jobName: string; hours: number };
+  | { kind: 'rate'; jobId: string; jobName: string; hours: number }
+  // Issued, and the owner hasn't said it went to the customer.
+  | { kind: 'unsent'; docKind: Kind; id: string; title: string; total: number; issuedAt: string };
 
 // Named one by one, not '*', so a server without time_ok_at says so instead
 // of quietly leaving it out.
@@ -97,14 +100,24 @@ function expenseView(e: Row): ExpenseView {
 }
 
 // Dates, not text: every punch is compared with every other.
-function flaggable(p: Row): FlaggablePunch {
+export function flaggable(p: Row): FlaggablePunch {
   return { ...asPunch(p), start: toDate(p.start_at), end: toDate(p.end_at), id: p.id, userId: p.user_id, timeOk: p.time_ok_at != null };
+}
+
+// 'Dec 1 to Dec 8', in the company's time.
+export function periodText(ctx: Ctx, r: Row): string {
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: ctx.company.time_zone, month: 'short', day: 'numeric' });
+  return [r.period_start, r.period_end].map(toDate).filter((d) => d != null).map((d) => day.format(d)).join(' to ');
 }
 
 // Everything waiting on the owner, whenever it happened, so a skipped evening
 // loses nothing.
 export async function needsYou(ctx: Ctx): Promise<NeedsItem[]> {
-  const [punches, strays, attention, work, workerOf] = await Promise.all([
+  const unsent = (k: Kind, columns: string) =>
+    all((from, to) =>
+      rowsOf(ctx, DOC_TABLES[k].table, columns).eq('status', DOC_TABLES[k].issued).is('delivered_at', null).order('issued_at').order('id').range(from, to)
+    );
+  const [punches, strays, attention, work, workerOf, unsentInvoices, unsentReports] = await Promise.all([
     all((from, to) => rowsOf(ctx, 'punches', COLUMNS).eq('billing_status', 'unbilled').order('start_at').order('id').range(from, to)),
     all((from, to) =>
       rowsOf(ctx, 'expenses', `${EXPENSE_COLUMNS}, job:jobs!inner(name, system)`).eq('billing_status', 'unbilled').eq('job.system', true).order('spent_at').order('id').range(from, to)
@@ -112,6 +125,8 @@ export async function needsYou(ctx: Ctx): Promise<NeedsItem[]> {
     all((from, to) => rowsOf(ctx, 'attention_items', '*').is('resolved_at', null).order('created_at').order('id').range(from, to)),
     unbilledWork(ctx),
     workerNames(ctx),
+    unsent('invoice', 'id, number, total, issued_at, job:jobs(name)'),
+    unsent('report', 'id, total, issued_at, period_start, period_end'),
   ]);
   // A billed punch is settled, but an unbilled one may still overlap it.
   const earliest = punches[0]?.start_at;
@@ -155,6 +170,12 @@ export async function needsYou(ctx: Ctx): Promise<NeedsItem[]> {
     ...notices.filter((i) => i.urgent),
     ...odd.filter((i) => !i.attentionId),
     ...strays.map((e) => ({ kind: 'expense' as const, expense: expenseView(e) })),
+    ...[
+      ...unsentInvoices.map((d) => ({ docKind: 'invoice' as const, id: d.id, title: [formatInvoiceNumber(d.number), d.job?.name].filter(Boolean).join(' · '), total: Number(d.total), issuedAt: d.issued_at as string })),
+      ...unsentReports.map((d) => ({ docKind: 'report' as const, id: d.id, title: `Work report, ${periodText(ctx, d)}`, total: Number(d.total), issuedAt: d.issued_at as string })),
+    ]
+      .sort((a, b) => a.issuedAt.localeCompare(b.issuedAt))
+      .map((d) => ({ kind: 'unsent' as const, ...d })),
     ...notices.filter((i) => !i.urgent),
     ...work
       .filter((w) => !w.system && w.unbilled.rate == null && w.unbilled.hours > 0)
@@ -204,8 +225,7 @@ export async function readyToBill(ctx: Ctx): Promise<{ jobs: Unbilled[]; drafts:
     drafts('invoices', 'id, total, job:jobs(name)'),
     drafts('work_reports', 'id, total, period_start, period_end'),
   ]);
-  const day = new Intl.DateTimeFormat('en-US', { timeZone: ctx.company.time_zone, month: 'short', day: 'numeric' });
-  const period = (r: Row) => [r.period_start, r.period_end].map(toDate).filter((d) => d != null).map((d) => day.format(d)).join(' to ');
+  const period = (r: Row) => periodText(ctx, r);
   return {
     jobs: work.filter((w) => !w.system && (w.unbilled.hours > 0 || w.unbilled.expenses > 0)).map((w) => w.unbilled),
     drafts: [

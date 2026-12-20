@@ -10,7 +10,7 @@ import { moneyTools } from './tools/money.ts';
 import { scheduleTools } from './tools/schedule.ts';
 import { timeTools } from './tools/time.ts';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 export const ALL_TOOLS: Tool[] = [...businessTools, ...scheduleTools, ...customerTools, ...timeTools, ...moneyTools] as Tool[];
 

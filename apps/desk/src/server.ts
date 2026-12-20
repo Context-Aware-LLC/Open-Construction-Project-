@@ -12,10 +12,11 @@ const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const HOST = /^[a-z0-9.-]+(:\d+)?$|^\[::1\](:\d+)?$/i;
 
 // '#/s/<host>/<publishable key>/<screen>', or '#/<screen>' on an owner's own
-// copy of the page.
-export function parseHash(hash: string): { server: ServerRef | null; screen: string } {
+// copy of the page. A screen about one record has its id after it:
+// 'invoice/<id>'.
+export function parseHash(hash: string): { server: ServerRef | null; screen: string; id?: string } {
   const parts = hash.replace(/^#\/?/, '').split('/');
-  if (parts[0] !== 's') return { server: null, screen: parts[0] || 'review' };
+  if (parts[0] !== 's') return { server: null, screen: parts[0] || 'review', id: parts[1] || undefined };
   let host = '';
   let key = '';
   try {
@@ -25,7 +26,7 @@ export function parseHash(hash: string): { server: ServerRef | null; screen: str
     // A mangled address is no server.
   }
   const server = HOST.test(host) && key ? { url: `${LOCAL.test(host) ? 'http' : 'https'}://${host}`, key, host } : null;
-  return { server, screen: parts[3] || 'review' };
+  return { server, screen: parts[3] || 'review', id: parts[4] || undefined };
 }
 
 // The address of another screen, on the same server.

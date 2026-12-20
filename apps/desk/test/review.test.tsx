@@ -327,7 +327,9 @@ describe('editing', () => {
 });
 
 describe('ready to bill', () => {
-  it('drafts an invoice, which joins the list', async () => {
+  it('drafts an invoice, opens it, and it joins the list with a way back in', async () => {
+    location.hash = '';
+    db.createInvoiceDraft.mockResolvedValue({ id: 'i1', skippedOpen: 0 });
     db.readyToBill.mockResolvedValueOnce(ready([billable()]));
     db.readyToBill.mockResolvedValue(ready([], [{ kind: 'invoice', id: 'i1', title: 'Kitchen', total: 1120 }]));
     const user = open();
@@ -336,6 +338,8 @@ describe('ready to bill', () => {
     expect(await screen.findByText('Invoice draft, Kitchen')).toBeTruthy();
     expect(db.createInvoiceDraft).toHaveBeenCalledTimes(1);
     expect(db.createInvoiceDraft).toHaveBeenCalledWith(ctx, { jobId: 'j1' });
+    expect(location.hash).toBe('#/invoice/i1');
+    expect(screen.getByRole('link', { name: 'Review and issue: invoice draft, Kitchen' }).getAttribute('href')).toBe('#/invoice/i1');
   });
 
   it('a job with hours and no rate says so instead', async () => {

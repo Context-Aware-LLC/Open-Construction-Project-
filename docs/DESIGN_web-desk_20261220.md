@@ -167,11 +167,13 @@ Access stays in the database's `private` functions; the desk only hides what it 
 
 1. **Shared code and the review page** (built 2026-12-20): `packages/client`, the app shell, sign-in, review, punch and
    expense editing, undo.
-2. **Billing:** draft editor, issue, payment, void, the `document` function, Mark sent, the agent's PDF tool.
+2. **Billing** (built 2026-12-20): draft editor, issue, payment, void, the `document` function, Mark sent, the agent's PDF tool.
 3. **The rest:** calendar, customers, jobs, activity, agents, settings, phone pairing, export.
 
-Prove the PDF function early in part 2: one invoice with a logo, accents and photos, within a free
-project's CPU limit. If it can't fit, come back before building further on it.
+Proof of the PDF function (2026-12-20, local runtime with the same 2 s CPU limit, not a hosted free project): an
+invoice with a logo, accent, serif font, QR code and two photos draws in about 140 ms warm. Twelve large photos
+took 0.6 to 1.2 s as JPEGs; twelve 2000 x 2000 PNGs exceeded the limit, so PNGs are budgeted (1.5 million pixels per
+document). Not measured: a cold start on a hosted project.
 
 ## Done when
 

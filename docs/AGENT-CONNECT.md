@@ -62,6 +62,11 @@ Sign-in follows the MCP authorization spec:
 - `403 not_connected` means the token is valid but the owner hasn't connected
   this agent, or disconnected it. Send them through sign-in again.
 
+To deliver an invoice, an agent calls `get_document_pdf` (any level; a one-hour
+link to the PDF), sends it with the owner's own email or messaging, then calls
+`mark_delivered` (paperwork level), which clears the review's "issued, not sent"
+item. This server sends nothing.
+
 The tool list depends on the level: an agent only sees tools it may use, and
 the database refuses anything beyond the level even if a tool is called
 anyway. The server's `instructions` cover the conventions; the short version:

@@ -81,6 +81,22 @@ input.short { width: 7rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [hidden] { display: none !important; }
 
+/* Invoices and reports. */
+.tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+a.button { font-weight: 600; padding: .45rem .9rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); text-decoration: none; display: inline-block; }
+a.button:hover { border-color: var(--muted); }
+.totals { display: grid; grid-template-columns: 1fr auto; gap: .15rem 1.5rem; justify-content: end; margin: 0; padding: .25rem 1rem; max-width: 22rem; margin-left: auto; width: 100%; }
+.totals dt { color: var(--muted); }
+.totals dd { margin: 0; text-align: right; }
+.totals dt:last-of-type, .totals dd:last-of-type { font-weight: 700; color: var(--fg); }
+label.check { display: flex; gap: .6rem; align-items: center; font-weight: 400; margin: 0; }
+label.check input { width: auto; flex: none; }
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: .6rem 1rem; margin: 0; width: 100%; }
+legend { font-weight: 600; font-size: .9rem; padding-inline: .3rem; }
+ul.photos { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+iframe.pdf { width: 100%; height: 70vh; min-height: 24rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+
 @media (max-width: 640px) {
   .side .business { width: 100%; }
   .side nav { margin-left: -.6rem; }

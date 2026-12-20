@@ -1,6 +1,8 @@
 import { createInvoiceDraft, moneyText, readyToBill, type Unbilled } from '@open-construction/client';
 import { useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { Problem } from '../problem.tsx';
+import { screenHash } from '../server.ts';
 import { useCtx } from '../session.tsx';
 import { Block, useHeading, useSave } from './block.tsx';
 import { Who } from './Who.tsx';
@@ -27,6 +29,9 @@ export function ReadyToBill() {
                     {d.title && `, ${d.title}`}
                   </p>
                   <span>{moneyText(ctx(), d.total)}</span>
+                  <a className="button" href={screenHash(`${d.kind}/${d.id}`)} aria-label={`Review and issue: ${d.kind === 'invoice' ? 'invoice' : 'report'} draft${d.title ? `, ${d.title}` : ''}`}>
+                    Review and issue
+                  </a>
                 </div>
               </li>
             ))}
@@ -39,7 +44,17 @@ export function ReadyToBill() {
 
 function JobRow({ job, settle }: { job: Unbilled; settle: () => void }) {
   const ctx = useCtx();
-  const draft = useSave(() => createInvoiceDraft(ctx(), { jobId: job.job_id }), settle);
+  // The new draft opens, so the next thing is reading it over.
+  const made = useRef<string | null>(null);
+  const draft = useSave(
+    async () => {
+      made.current = (await createInvoiceDraft(ctx(), { jobId: job.job_id })).id;
+    },
+    () => {
+      if (made.current) location.hash = screenHash(`invoice/${made.current}`);
+      else settle();
+    }
+  );
   const noRate = job.rate == null && job.hours > 0;
   const parts = [job.hours > 0 && `${job.hours} h`, job.expenses > 0 && moneyText(ctx(), job.expenses)].filter(Boolean).join(' + ');
   return (

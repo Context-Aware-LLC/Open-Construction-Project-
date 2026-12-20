@@ -165,6 +165,33 @@ which the database clears when the times change. Each save is one
 `apply_changes` call, so it undoes as one. Days and times are in the company's
 time zone, whatever the browser's.
 
+Billing sits beside it. A draft's lines, notes, due date and photos are edited
+through `editDraft` (the same code behind the agent's `edit_draft`); issuing,
+paid, unpaid and void are one `apply_changes` status change each, the database
+enforcing every rule. An issued document has `delivered_at`, set by the owner
+(or an agent's `mark_delivered`) when it went out to the customer: this system
+sends nothing itself, and the review lists issued documents with it empty.
+
+### PDFs
+
+`supabase/functions/document` draws an invoice or work report with `pdf-lib`
+(Letter size; Noto Sans, Serif or Mono, embedded as base64 modules, so it
+bundles and self-hosts like any other function). What the page says is worked
+out by `packages/client/src/print.ts`, from the same settings the phone app
+writes. The function runs as the caller, so tenancy and levels are the
+database's: a stranger's id is a 404. A draft is drawn fresh each time with a
+DRAFT watermark. The first time an issued document is drawn, its look (logo,
+colours, header, payment lines) is saved beside it, so rebranding later never
+changes an invoice a customer already has; the PDF is stored under
+`<company>/documents/<id>/` and reused until what it shows changes. Only the
+server may write to that folder. `link: true` returns a one-hour signed link
+instead of the bytes, which is what the agent's `get_document_pdf` hands out.
+A JPEG is copied into the PDF as it is; PNGs are unpacked, so each document
+gets 1.5 million pixels of them (a free project's CPU limit is 2 seconds; one
+2000 x 2000 PNG took about a second, twelve of them ran out). Up to 12 photos
+and 20 MB are printed; what is missing, too big or in another format is left
+out and counted in the `X-Photos-Left-Out` header.
+
 ## Import
 
 Restores and the phone's move from another backend (`import_own_bundle`,

@@ -138,6 +138,26 @@ describe('money', () => {
     expect((await a.call('delete_records', { kind: 'invoice_draft', ids: [draft.id] })).deleted).toBe(1);
   });
 
+  it('the PDF link works from outside, and “sent to the customer” is the agent’s to record', async () => {
+    const { expenses } = await a.call('log_expenses', { expenses: [{ job_id: job.id, amount: 12 }] });
+    const draft = await a.call('create_invoice_draft', { job_id: job.id, expense_ids: [expenses[0].id] });
+    expect((await a.refuse('mark_delivered', { kind: 'invoice', id: draft.id, delivered: true })).error).toBe('invalid');
+    const pdf = await a.call('get_document_pdf', { kind: 'invoice', id: draft.id });
+    expect(pdf.file_name).toMatch(/\.pdf$/);
+    const file = await fetch(pdf.url);
+    expect(file.status).toBe(200);
+    expect(Buffer.from(await file.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
+
+    await a.call('issue_document', { kind: 'invoice', id: draft.id });
+    expect((await a.call('get_document', { kind: 'invoice', id: draft.id })).sent_to_customer).toBeNull();
+    const sent = await a.call('mark_delivered', { kind: 'invoice', id: draft.id, delivered: true });
+    expect(sent.sent_to_customer).toMatch(/^2026-/);
+    expect((await a.call('list_documents', { kind: 'invoice', status: 'issued' })).items.find((d: { id: string }) => d.id === draft.id).sent_to_customer).toBe(sent.sent_to_customer);
+    expect((await a.call('mark_delivered', { kind: 'invoice', id: draft.id, delivered: false })).sent_to_customer).toBeNull();
+    await a.call('void_document', { kind: 'invoice', id: draft.id });
+    expect((await a.refuse('mark_delivered', { kind: 'invoice', id: draft.id, delivered: true })).error).toBe('invalid');
+  });
+
   it('a job without any rate can’t bill time', async () => {
     const bare = (await a.call('create_jobs', { jobs: [{ name: 'No rate' }] })).jobs[0];
     await a.call('record_time', { entries: [{ job_id: bare.id, start: '2026-12-07T08:00', end: '2026-12-07T09:00' }] });

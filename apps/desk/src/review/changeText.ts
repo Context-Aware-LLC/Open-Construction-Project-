@@ -39,6 +39,7 @@ const FIELDS: Record<string, string> = {
   total: 'total',
   due_date: 'due',
   time_ok_at: 'times confirmed',
+  delivered_at: 'sent to customer',
 };
 const MONEY = new Set(['amount', 'total', 'subtotal', 'tax_amount', 'hourly_rate', 'default_hourly_rate']);
 

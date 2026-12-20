@@ -1,8 +1,8 @@
 // Expenses, invoices and work reports: what is owed, drafting documents from
 // unbilled work, issuing them, payments and voiding.
 import { z } from 'npm:zod@^4.3.6';
-import { formatInvoiceNumber, type BillingLine } from '../../../../packages/domain/src/index.ts';
-import { billableLines, companyTax, createInvoiceDraft, customLineRow, DOC_TABLES, lineRow, totalsFor, unbilledByJob, type Kind } from '../../../../packages/client/src/index.ts';
+import { formatInvoiceNumber } from '../../../../packages/domain/src/index.ts';
+import { billableLines, companyTax, createInvoiceDraft, customLineRow, DOC_TABLES, documentLink, editDraft, lineRow, loadDocument, setDelivered, totalsFor, unbilledByJob, type Kind } from '../../../../packages/client/src/index.ts';
 import { all, apply, date, dayAfter, dayStart, id, local, money, moneyText, must, page, paged, range, time, today, ToolError, when, type Ctx, type Op, type Row } from '../context.ts';
 import { tool } from '../tool.ts';
 
@@ -41,16 +41,6 @@ const customLine = z.object({
   date: date('Service date').optional(),
 });
 
-async function loadDocument(ctx: Ctx, k: Kind, docId: string) {
-  const t = DOC_TABLES[k];
-  const doc = await must<Row | null>(
-    ctx.db.from(t.table).select(k === 'invoice' ? '*, job:jobs(id, name, address, customer:customers(id, name, email, phone, address))' : '*').eq('id', docId).maybeSingle()
-  );
-  if (!doc) throw new ToolError('not_found', `No such ${k}.`);
-  const lines = await must<Row[]>(ctx.db.from(t.lines).select('*').eq(t.fk, docId).order('position'));
-  return { doc, lines };
-}
-
 async function documentOut(ctx: Ctx, k: Kind, docId: string) {
   const { doc, lines } = await loadDocument(ctx, k, docId);
   const c = await must<Row>(ctx.db.from('companies').select('payment_methods').eq('id', ctx.company.company_id).single());
@@ -80,6 +70,7 @@ async function documentOut(ctx: Ctx, k: Kind, docId: string) {
     total_hours: k === 'report' ? Number(doc.total_hours) : undefined,
     due_date: doc.due_date ?? null,
     issued: local(ctx, doc.issued_at),
+    sent_to_customer: local(ctx, doc.delivered_at),
     paid: local(ctx, doc.paid_at),
     voided: local(ctx, doc.voided_at),
     notes: doc.notes,
@@ -103,6 +94,7 @@ const docSummary = (ctx: Ctx, k: Kind) => (d: Row) => ({
   total: Number(d.total),
   due_date: d.due_date ?? null,
   issued: local(ctx, d.issued_at),
+  sent_to_customer: local(ctx, d.delivered_at),
   paid: local(ctx, d.paid_at),
 });
 
@@ -231,10 +223,29 @@ export const moneyTools = [
     kind: 'read',
     title: 'An invoice or report in full',
     description:
-      'One invoice or work report with its lines and totals: everything needed to tell the owner what it says or to write the message that delivers it. This server never sends email; delivery is yours, with the owner’s own tools.',
+      'One invoice or work report with its lines and totals: everything needed to tell the owner what it says or to write the message that delivers it. This server never sends email; delivery is yours, with the owner’s own tools (get_document_pdf has the file to attach, mark_delivered records that it went out).',
     input: { kind, id: id('invoice or report') },
     async run(args, ctx) {
       return documentOut(ctx, args.kind, args.id);
+    },
+  }),
+
+  tool({
+    name: 'get_document_pdf',
+    level: 'look',
+    kind: 'read',
+    title: 'The PDF of an invoice or report',
+    description:
+      'A link to the invoice or work report as a PDF, the page the owner would print or send: the business’s own look, its payment methods and photos. Download it from the link (good for an hour) and attach it to the message that delivers it. A draft comes back watermarked DRAFT; an issued one is the same file every time. This server never sends email.',
+    input: { kind, id: id('invoice or report') },
+    async run(args, ctx) {
+      const link = await documentLink(ctx, args.kind, args.id);
+      return {
+        url: `${ctx.origin ?? ''}${link.path}`,
+        file_name: link.file_name,
+        expires_at: link.expires_at,
+        ...(link.photos_left_out ? { photos_left_out: link.photos_left_out, note: 'Some chosen photos are missing or in a format that can’t be printed.' } : {}),
+      };
     },
   }),
 
@@ -340,32 +351,16 @@ export const moneyTools = [
       show_payment_methods: z.boolean().optional(),
     },
     async run(args, ctx) {
-      const k = args.kind;
-      const { doc, lines } = await loadDocument(ctx, k, args.id);
-      if (doc.status !== 'draft') throw new ToolError('document_locked', `This ${k} is ${doc.status === 'sent' ? 'issued' : doc.status}.`, 'Void it and draft a new one.');
-      const removed = new Set(args.remove_line_ids ?? []);
-      const kept = lines.filter((l) => !removed.has(l.id));
-      const jobIds = k === 'invoice' ? [doc.job_id] : [...new Set(lines.map((l) => l.job_id))];
-      const added = args.add_time_entry_ids?.length || args.add_expense_ids?.length
-        ? (await billableLines(ctx, { jobIds, timeIds: args.add_time_entry_ids, expenseIds: args.add_expense_ids, time: false, expenses: false })).lines
-        : [];
-      for (const c of args.add_lines ?? []) {
-        if (k === 'report' && !c.job_id) throw new ToolError('invalid', 'A report line needs the job_id it belongs to.');
-        added.push(customLineRow(ctx, c, c.job_id) as BillingLine & { job_id: string });
-      }
-      const all = [...kept.map((l) => ({ amount: Number(l.amount), hours: l.hours == null ? null : Number(l.hours) })), ...added];
-      const tax = { tax_rate: doc.tax_rate == null ? null : Number(doc.tax_rate) };
-      const start = kept.reduce((m, l) => Math.max(m, l.position + 1), 0);
-      const set: Row = { ...totalsFor(ctx, k, all, tax.tax_rate) };
-      if (args.notes !== undefined) set.notes = args.notes;
-      if (k === 'invoice' && args.due_date !== undefined) set.due_date = args.due_date;
-      if (k === 'invoice' && args.show_payment_methods !== undefined) set.show_payment_methods = args.show_payment_methods;
-      const ops: Op[] = [];
-      if (removed.size) ops.push({ op: 'delete', table: DOC_TABLES[k].lines, ids: [...removed] });
-      if (added.length) ops.push({ op: 'insert', table: DOC_TABLES[k].lines, rows: added.map((l, i) => lineRow(l, start + i, k, args.id, ctx)) });
-      ops.push({ op: 'update', table: DOC_TABLES[k].table, id: args.id, set });
-      await apply(ctx, ops);
-      return documentOut(ctx, k, args.id);
+      await editDraft(ctx, args.kind, args.id, {
+        addTimeIds: args.add_time_entry_ids,
+        addExpenseIds: args.add_expense_ids,
+        addLines: args.add_lines?.map(({ job_id, ...line }) => ({ ...line, jobId: job_id })),
+        removeLineIds: args.remove_line_ids,
+        notes: args.notes,
+        dueDate: args.due_date,
+        showPaymentMethods: args.show_payment_methods,
+      });
+      return documentOut(ctx, args.kind, args.id);
     },
   }),
 
@@ -375,10 +370,28 @@ export const moneyTools = [
     kind: 'write',
     title: 'Issue an invoice or report',
     description:
-      'Finalise a draft: an invoice gets its number and due date, and its work is marked billed and locked against edits. Get the owner’s go-ahead first. Then deliver it with the owner’s own email or messaging (get_document has the contents).',
+      'Finalise a draft: an invoice gets its number and due date, and its work is marked billed and locked against edits. Get the owner’s go-ahead first. Then deliver it with the owner’s own email or messaging (get_document_pdf has the file, get_document the contents) and call mark_delivered.',
     input: { kind, id: id('draft') },
     async run(args, ctx) {
       return setStatus(ctx, args.kind, args.id, DOC_TABLES[args.kind].issued);
+    },
+  }),
+
+  tool({
+    name: 'mark_delivered',
+    level: 'paperwork',
+    kind: 'write',
+    title: 'Mark sent to the customer',
+    description:
+      'Record that an issued invoice or report went out to the customer (delivered: true), or that it didn’t after all (delivered: false). The owner’s review lists issued documents not yet marked sent. Do this after you have actually delivered it, with the owner’s own email or messaging; this server sends nothing.',
+    input: { kind, id: id('invoice or report'), delivered: z.boolean() },
+    async run(args, ctx) {
+      const { doc } = await loadDocument(ctx, args.kind, args.id);
+      if (doc.status === 'draft' || doc.status === 'void') {
+        throw new ToolError('invalid', `A ${doc.status === 'draft' ? 'draft' : 'void'} ${args.kind} can’t be sent.`, doc.status === 'draft' ? 'Issue it first.' : undefined);
+      }
+      await setDelivered(ctx, args.kind, args.id, args.delivered);
+      return documentOut(ctx, args.kind, args.id);
     },
   }),
 

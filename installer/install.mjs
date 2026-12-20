@@ -222,8 +222,9 @@ async function agentSignIn(server) {
     });
     if (!res.ok) fail('agent_sign_in', `Setting the consent page failed (${res.status}).`, (await res.text()).slice(0, 300));
     // mcp: where agents connect. pair: where a phone swaps its pairing code
-    // for a session. Both check sign-in themselves.
-    for (const fn of ['mcp', 'pair']) {
+    // for a session. document: draws invoices and reports as PDFs. All three
+    // check sign-in themselves.
+    for (const fn of ['mcp', 'pair', 'document']) {
       try {
         supabase(['functions', 'deploy', fn, `--remote=${server.ref}`, '--no-verify-jwt', '--use-api', ...consent]);
       } catch (err) {
@@ -268,6 +269,29 @@ async function mcpWorks(server) {
   }
   log('mcp', true, { mcp_url: mcp });
   return mcp;
+}
+
+// The function that draws invoices and reports as PDFs. Without it the desk
+// and agents work, but a document has no page to show or send.
+async function documentWorks(server) {
+  let res;
+  for (let i = 0; i < 10; i++) {
+    res = await fetch(`${server.url}/functions/v1/document`, { method: 'OPTIONS' });
+    if (res.ok) break;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  if (!res.ok) {
+    fail(
+      'document',
+      'The document function is not answering, so invoices and reports can’t be drawn as PDFs.',
+      target === 'db-url'
+        ? 'Copy supabase/functions/document, with the packages folder it imports from, into the self-hosted volumes/functions and restart the functions service.'
+        : target === 'local'
+          ? 'The local functions container needs a restart to pick up a new function. Run: pnpm exec supabase stop, then pnpm db:start.'
+          : 'Is the document function deployed with JWT verification off?'
+    );
+  }
+  log('document', true);
 }
 
 // Nobody but the owner gets an account: the installer makes it, so sign-ups stay off.
@@ -373,6 +397,7 @@ async function main() {
   await lockedToStrangers(server);
   await signupsClosed(server);
   const mcpUrl = await mcpWorks(server);
+  await documentWorks(server);
 
   if (checkOnly) {
     console.log(JSON.stringify({ step: 'summary', ok: true, url: server.url, mcp_url: mcpUrl, schema_version: h.schema_version, companies: h.companies }));
@@ -399,7 +424,7 @@ async function main() {
       pairing_qr: phone.qrPath,
       notes: [
         'The owner signs in with an emailed code; there is no password.',
-        'desk_url is the web desk, where the owner checks the day, fixes it and drafts invoices. Give it to them to bookmark.',
+        'desk_url is the web desk, where the owner checks the day, fixes it, drafts and issues invoices and downloads them as PDFs. Give it to them to bookmark.',
         'To connect the phone, show the owner pairing_qr and have them scan it in the app (or paste pairing_code). It works once, for 24 hours. Treat it like a password until it is used.',
         'To connect an agent, give it mcp_url. It sends the owner to a page to sign in and choose what the agent may do. agents_page lists connected agents, to change a level or disconnect one.',
         target === 'local' ? 'Run pnpm desk:build, then pnpm web, so the consent page and the web desk answer on http://127.0.0.1:3000.' : null,

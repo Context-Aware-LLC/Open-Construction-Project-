@@ -118,6 +118,9 @@ describe('levels and revoking', () => {
     const paperwork = await (await connect(o, 'paperwork')).list();
     const money = await (await connect(o, 'money')).list();
     expect(look).toContain('get_agenda');
+    expect(look).toContain('get_document_pdf');
+    expect(look).not.toContain('mark_delivered');
+    expect(paperwork).toContain('mark_delivered');
     expect(look).not.toContain('create_customers');
     expect(paperwork).toContain('create_invoice_draft');
     expect(paperwork).not.toContain('issue_document');

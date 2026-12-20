@@ -33,7 +33,9 @@ In reference order: `work_categories`, `company_settings`, `customers`, `jobs`, 
 `attention_items`. `audit_events` is included as history but not restored,
 because event ids are server-wide.
 
-Not exported: agent connections, devices, pairing tokens. They belong to a
+Not exported: the PDFs the `document` function stores under
+`<company>/documents/` (an issued document is drawn again from its data, in the
+look the business has when it is next drawn), agent connections, devices, pairing tokens. They belong to a
 server, not to the business, and some hold secrets.
 
 ## Restoring

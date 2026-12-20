@@ -8,6 +8,7 @@ import { addDays, formatMoney, fromZoned, localDateKey, roundMoney, zonedIso } f
 export interface Db {
   from(table: string): any;
   rpc(fn: string, args?: Record<string, unknown>): any;
+  functions: { invoke(name: string, options: { body: Record<string, unknown> }): Promise<{ data: any; error: any; response?: Response }> };
 }
 
 export type Level = 'look' | 'paperwork' | 'money';
@@ -28,6 +29,9 @@ export interface Ctx {
   // The person signed in, or the one the agent acts for; their punches are "my time".
   userId: string;
   now: Date;
+  // Where the server is reached from outside, when it matters (the agent's
+  // server hands out links).
+  origin?: string;
 }
 
 // A refusal the caller can act on: a short code, what happened, what to do.

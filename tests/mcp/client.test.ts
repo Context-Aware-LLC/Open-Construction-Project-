@@ -1,7 +1,22 @@
 // packages/client through the owner's own session, as the web desk uses it,
 // checked against what the agent is told.
 import { describe, expect, it } from 'vitest';
-import { changeRequests, createInvoiceDraft, unbilledByJob, undo } from '../../packages/client/src/index.ts';
+import {
+  addableWork,
+  changeRequests,
+  createInvoiceDraft,
+  deleteDraft,
+  documentLink,
+  documentPdf,
+  documentView,
+  editDraft,
+  listDocuments,
+  needsYou,
+  setDelivered,
+  stepDocument,
+  unbilledByJob,
+  undo,
+} from '../../packages/client/src/index.ts';
 import { connect, deskCtx, owner, rest } from './helpers.ts';
 
 async function jobAt(token: string, companyId: string, rate: number | null = 50): Promise<string> {
@@ -81,5 +96,81 @@ describe('change requests', () => {
     expect(request!.changes).toEqual([
       expect.objectContaining({ table: 'customers', action: 'update', recordId: customer.id, label: 'Henderson', fields: { name: { from: 'Hendersen', to: 'Henderson' } } }),
     ]);
+  });
+});
+
+describe('billing a draft from the desk', () => {
+  async function draftWith(o: Awaited<ReturnType<typeof owner>>) {
+    const job_id = await jobAt(o.token, o.companyId);
+    await rest(o.token, 'punches', { company_id: o.companyId, job_id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-11T02:30:00Z', status: 'clocked-out' });
+    const ctx = await deskCtx(o, new Date('2026-12-20T12:00:00Z'));
+    return { ctx, job_id, draft: await createInvoiceDraft(ctx, { jobId: job_id }) };
+  }
+
+  it('reads, edits, and flags what the review would stop on', async () => {
+    const o = await owner();
+    const { ctx, draft } = await draftWith(o);
+    const view = await documentView(ctx, 'invoice', draft.id);
+    // Ten and a half hours with no break.
+    expect(view).toMatchObject({ state: 'draft', total: 525, deliveredAt: null, jobName: 'Kitchen' });
+    expect(view.lines[0]!.flags).toEqual(['no_break']);
+
+    await editDraft(ctx, 'invoice', draft.id, { addLines: [{ description: 'Trip charge', amount: 25 }], notes: 'Thanks', dueDate: '2026-12-30' });
+    let next = await documentView(ctx, 'invoice', draft.id);
+    expect(next).toMatchObject({ total: 550, notes: 'Thanks', dueDate: '2026-12-30' });
+    const trip = next.lines.find((l) => l.type === 'custom')!;
+    await editDraft(ctx, 'invoice', draft.id, { changeLines: [{ id: trip.id, description: 'Travel', amount: -50 }] });
+    next = await documentView(ctx, 'invoice', draft.id);
+    expect(next.lines.find((l) => l.id === trip.id)).toMatchObject({ description: 'Travel', amount: -50 });
+    expect(next.total).toBe(475);
+
+    // Work lines are priced by the work.
+    await expect(editDraft(ctx, 'invoice', draft.id, { changeLines: [{ id: view.lines[0]!.id, amount: 1 }] })).rejects.toMatchObject({ code: 'invalid' });
+    // A discount can't take the total below nothing.
+    await expect(editDraft(ctx, 'invoice', draft.id, { changeLines: [{ id: trip.id, amount: -600 }] })).rejects.toMatchObject({ code: 'invalid' });
+
+    // Taking the work off puts it back among what's ready to bill.
+    await editDraft(ctx, 'invoice', draft.id, { changeLines: [{ id: trip.id, amount: 25 }] });
+    await editDraft(ctx, 'invoice', draft.id, { removeLineIds: [view.lines[0]!.id] });
+    expect((await addableWork(ctx, 'invoice', draft.id)).map((w) => w.hours)).toEqual([10.5]);
+    await editDraft(ctx, 'invoice', draft.id, { addTimeIds: [view.lines[0]!.punchId!] });
+    expect((await documentView(ctx, 'invoice', draft.id)).total).toBe(550);
+  });
+
+  it('issues, goes unsent, is marked sent, paid, and can’t be edited', async () => {
+    const o = await owner();
+    const { ctx, draft } = await draftWith(o);
+    expect((await needsYou(ctx)).some((i) => i.kind === 'unsent')).toBe(false);
+    await stepDocument(ctx, 'invoice', draft.id, 'issue');
+    const issued = await documentView(ctx, 'invoice', draft.id);
+    expect(issued).toMatchObject({ state: 'issued', number: expect.stringMatching(/\d/), deliveredAt: null });
+    expect((await needsYou(ctx)).filter((i) => i.kind === 'unsent')).toEqual([expect.objectContaining({ id: draft.id, docKind: 'invoice', total: 525 })]);
+    expect((await listDocuments(ctx, { state: 'issued' }))[0]).toMatchObject({ id: draft.id, unsent: true });
+
+    await setDelivered(ctx, 'invoice', draft.id, true);
+    expect((await needsYou(ctx)).some((i) => i.kind === 'unsent')).toBe(false);
+    await stepDocument(ctx, 'invoice', draft.id, 'paid');
+    expect(await documentView(ctx, 'invoice', draft.id)).toMatchObject({ state: 'paid' });
+    await expect(editDraft(ctx, 'invoice', draft.id, { notes: 'x' })).rejects.toMatchObject({ code: 'document_locked' });
+    await expect(deleteDraft(ctx, 'invoice', draft.id)).rejects.toMatchObject({ code: 'document_locked' });
+    await stepDocument(ctx, 'invoice', draft.id, 'unpaid');
+    await stepDocument(ctx, 'invoice', draft.id, 'void');
+    expect(await documentView(ctx, 'invoice', draft.id)).toMatchObject({ state: 'void' });
+  });
+
+  it('a draft can be deleted, which frees its work', async () => {
+    const o = await owner();
+    const { ctx, draft, job_id } = await draftWith(o);
+    await deleteDraft(ctx, 'invoice', draft.id);
+    expect((await unbilledByJob(ctx))[0]).toMatchObject({ job_id, hours: 10.5 });
+  });
+
+  it('asks the function for the PDF and a link', async () => {
+    const o = await owner();
+    const { ctx, draft } = await draftWith(o);
+    const pdf = await documentPdf(ctx, 'invoice', draft.id);
+    expect(pdf.blob.type).toBe('application/pdf');
+    expect(pdf.fileName).toMatch(/\.pdf$/);
+    expect(await documentLink(ctx, 'invoice', draft.id)).toMatchObject({ file_name: pdf.fileName, path: expect.stringContaining('/storage/v1/object/sign/') });
   });
 });

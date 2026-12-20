@@ -14,6 +14,17 @@ interface Context {
   supabase: SupabaseClient;
 }
 
+// Where the caller reached this server, for links a tool hands back. The
+// gateway says so in the forwarded headers; the project's own address is the
+// fallback.
+function publicOrigin(req: Request): string {
+  const host = req.headers.get('x-forwarded-host');
+  if (!host) return (Deno.env.get('SUPABASE_URL') ?? new URL(req.url).origin).replace(/\/$/, '');
+  const proto = req.headers.get('x-forwarded-proto') ?? 'https';
+  const port = req.headers.get('x-forwarded-port');
+  return `${proto}://${host}${port && port !== '80' && port !== '443' && !host.includes(':') ? `:${port}` : ''}`;
+}
+
 Deno.serve(
   pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' })], async (req: Request, { supabase }: Context) => {
     const { data, error } = await supabase.rpc('agent_context');
@@ -36,7 +47,7 @@ Deno.serve(
         }
       );
     }
-    const handler = createMcpHandler(() => buildServer({ db: supabase, company, userId: ctx.user_id, now: new Date() }));
+    const handler = createMcpHandler(() => buildServer({ db: supabase, company, userId: ctx.user_id, now: new Date(), origin: publicOrigin(req) }));
     return handler.fetch(req);
   })
 );

@@ -11,13 +11,17 @@
     "test": "vitest run packages",
     "test:db": "vitest run --config tests/db/vitest.config.ts",
     "test:mcp": "vitest run --config tests/mcp/vitest.config.ts",
-    "typecheck": "tsc -p packages/domain && tsc -p packages/domain/test && tsc -p packages/client && tsc -p packages/client/test && tsc -p packages/export && tsc -p tests/db && tsc -p tests/mcp",
+    "test:desk": "pnpm --filter @open-construction/desk test",
+    "typecheck": "tsc -p packages/domain && tsc -p packages/domain/test && tsc -p packages/client && tsc -p packages/client/test && tsc -p packages/export && tsc -p tests/db && tsc -p tests/mcp && tsc -p apps/desk",
     "web": "node apps/web/serve.mjs",
+    "desk:dev": "pnpm --filter @open-construction/desk dev",
+    "desk:build": "pnpm --filter @open-construction/desk build",
     "db:start": "supabase start -x studio,imgproxy,vector,logflare,supavisor,postgres-meta",
     "db:reset": "supabase db reset",
     "install:local": "node installer/install.mjs --target local"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@supabase/supabase-js": "^2.120.1",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
@@ -26,6 +30,6 @@
     "qrcode": "^1.5.4",
     "supabase": "^3.5.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^3.2.7"
   }
 }

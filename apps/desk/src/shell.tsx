@@ -1,5 +1,6 @@
 // The frame around every screen: which server, the menu, the business.
 import { useEffect, useState, type ReactNode } from 'react';
+import { ReviewPage } from './review/ReviewPage.tsx';
 import { agentsPage, findServer, parseHash, screenHash, type ServerRef } from './server.ts';
 import { SessionProvider, useSession } from './session.tsx';
 
@@ -37,7 +38,7 @@ export function App() {
   return (
     <SessionProvider key={`${server.url} ${server.key}`} server={server}>
       <Shell server={server} screen={screen}>
-        <h1>Review</h1>
+        <ReviewPage />
       </Shell>
     </SessionProvider>
   );

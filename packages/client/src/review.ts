@@ -217,3 +217,11 @@ export async function finishAttention(ctx: Ctx, id: string): Promise<void> {
 export async function setJobRate(ctx: Ctx, jobId: string, rate: number): Promise<void> {
   await apply(ctx, [{ op: 'update', table: 'jobs', id: jobId, set: { hourly_rate: rate } }]);
 }
+
+// Where a punch or expense can be moved to.
+export async function jobChoices(ctx: Ctx): Promise<{ id: string; name: string; customer: string | null }[]> {
+  const jobs = await all((from, to) =>
+    rowsOf(ctx, 'jobs', 'id, name, customer:customers(name)').eq('status', 'active').eq('system', false).is('removed_at', null).order('name').order('id').range(from, to)
+  );
+  return jobs.map((j) => ({ id: j.id, name: j.name, customer: j.customer?.name ?? null }));
+}

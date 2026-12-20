@@ -50,3 +50,38 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .side .quiet { margin: 0 0 0 auto; }
   .shell > main { padding: 1.25rem 1rem 3rem; }
 }
+
+/* Tonight's review. */
+.review { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.review-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.review-head .count { margin-left: auto; font-weight: 600; }
+.block { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.block-head { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; min-height: 2.4rem; }
+.block-head h2:focus { outline: none; }
+.block-head button { margin-left: auto; }
+.block-head .total { font-weight: 600; }
+.rows, .changes { list-style: none; margin: 0; padding: 0; }
+.rows { border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.rows > li { padding: .8rem 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.rows > li + li { border-top: 1px solid var(--line); }
+.row { display: flex; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
+.row > :not(.what) { flex: none; }
+.what { min-width: 0; overflow-wrap: anywhere; }
+.who { display: flex; flex-wrap: wrap; gap: 0 .6rem; }
+.reasons { color: var(--accent); font-weight: 600; }
+.reasons span + span::before { content: " · "; }
+.changes > li + li { margin-top: .5rem; }
+label.inline { margin: 0; }
+input.short { width: 7rem; }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; justify-items: start; padding-top: .9rem; border-top: 1px dashed var(--line); }
+.editor > div { width: 100%; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .9rem; align-items: end; justify-items: stretch; }
+.fields > button { justify-self: start; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }
+
+@media (max-width: 640px) {
+  .row { flex-direction: column; align-items: stretch; }
+  .row .actions > button { flex: 1; }
+  .fields { grid-template-columns: minmax(0, 1fr); }
+}

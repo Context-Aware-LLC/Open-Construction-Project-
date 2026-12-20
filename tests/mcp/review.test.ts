@@ -5,6 +5,7 @@ import {
   createInvoiceDraft,
   dayWork,
   finishAttention,
+  jobChoices,
   needsYou,
   readyToBill,
   setJobRate,
@@ -181,6 +182,21 @@ describe('ready to bill', () => {
     expect(ready.drafts).toEqual([
       { kind: 'invoice', id: invoice.id, title: 'Deck', total: 40 },
       { kind: 'report', id: report.id, title: 'Dec 1 to Dec 8', total: 12 },
+    ]);
+  });
+});
+
+describe('jobs to move work to', () => {
+  it('are the active, real ones, by name', async () => {
+    const d = await desk();
+    const fence = await d.job('Fence');
+    const deck = await d.job('Deck');
+    await d.job('No job', { system: true });
+    await d.job('Old', { status: 'archived' });
+    await d.job('Gone', { removed_at: '2026-12-01T00:00:00Z' });
+    expect(await jobChoices(d.ctx)).toEqual([
+      { id: deck, name: 'Deck', customer: null },
+      { id: fence, name: 'Fence', customer: null },
     ]);
   });
 });

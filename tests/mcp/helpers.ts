@@ -177,3 +177,28 @@ export function agent(token: string, clientId = '', connectionId = ''): Agent {
     },
   };
 }
+
+// A PostgREST call as the server itself, for rows no session may write.
+export async function service(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<any> {
+  const res = await fetch(`${API}/rest/v1/${path}`, {
+    method,
+    headers: { apikey: secret, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const out = await json(res);
+  if (!res.ok) throw new Error(out?.message ?? `HTTP ${res.status}`);
+  return out;
+}
+
+// Someone else who works for the company. Returns their user id.
+export async function addMember(o: Owner, displayName: string): Promise<string> {
+  const user = await json(
+    await fetch(`${API}/auth/v1/admin/users`, {
+      method: 'POST',
+      headers: { apikey: secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `member-${randomUUID().slice(0, 8)}@example.test`, password: randomUUID(), email_confirm: true }),
+    })
+  );
+  await service('memberships', { company_id: o.companyId, user_id: user.id, role: 'employee', display_name: displayName });
+  return user.id;
+}

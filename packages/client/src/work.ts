@@ -51,12 +51,18 @@ export interface Unbilled {
 // Finished, unbilled work per job: hours at the job's rate plus expenses.
 // A punch still running counts nothing until it ends.
 export async function unbilledByJob(ctx: Ctx, filter: { jobIds?: string[] } = {}): Promise<Unbilled[]> {
-  const unbilled = (table: string, columns: string) =>
+  return (await unbilledWork(ctx, filter)).map((w) => w.unbilled);
+}
+
+// The same, with whether each job is the "no job" bucket, whose time has to
+// move to a real job before it can be billed.
+export async function unbilledWork(ctx: Ctx, filter: { jobIds?: string[] } = {}): Promise<{ unbilled: Unbilled; system: boolean }[]> {
+  const rows = (table: string, columns: string) =>
     all((from, to) => {
       const q = ctx.db.from(table).select(columns).eq('company_id', ctx.company.company_id).eq('billing_status', 'unbilled');
       return (filter.jobIds ? q.in('job_id', filter.jobIds) : q).order('id').range(from, to);
     });
-  const [punches, expenses] = await Promise.all([unbilled('punches', PUNCH_COLUMNS), unbilled('expenses', 'id, job_id, amount')]);
+  const [punches, expenses] = await Promise.all([rows('punches', PUNCH_COLUMNS), rows('expenses', 'id, job_id, amount')]);
   const jobIds = [...new Set([...punches.map((p) => p.job_id), ...expenses.map((e) => e.job_id)])];
   const priced = await jobsWithRates(ctx, jobIds);
   return jobIds
@@ -67,7 +73,7 @@ export async function unbilledByJob(ctx: Ctx, filter: { jobIds?: string[] } = {}
       const hours = Math.round(closed.reduce((s, x) => s + hoursOf(x), 0) * 100) / 100;
       const labor = money(ctx, closed.reduce((s, x) => s + hoursOf(x) * (p?.rate ?? 0), 0));
       const spent = money(ctx, expenses.filter((x) => x.job_id === jobId).reduce((s, x) => s + Number(x.amount), 0));
-      return {
+      const unbilled = {
         job_id: jobId,
         job: p?.job.name ?? '?',
         customer: p?.customer?.name ?? null,
@@ -78,6 +84,7 @@ export async function unbilledByJob(ctx: Ctx, filter: { jobIds?: string[] } = {}
         rate: p?.rate ?? null,
         open_punch: mine.some((x) => !x.end_at),
       };
+      return { unbilled, system: !!p?.job.system };
     })
-    .sort((a, b) => b.amount - a.amount);
+    .sort((a, b) => b.unbilled.amount - a.unbilled.amount);
 }

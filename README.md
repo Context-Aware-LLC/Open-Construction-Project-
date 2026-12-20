@@ -16,7 +16,8 @@ Your customer data never passes through our servers.
 > **Status: early.** The database, shared business logic, export and restore,
 > the installer, the MCP server and the phone companion are built and tested.
 > The companion reaches the Pocket Secretary app in a coming update. The web
-> desk comes next. See the [roadmap](#roadmap).
+> desk has its first page, the evening review; billing and the other screens
+> come next. See the [roadmap](#roadmap).
 
 ## What's here
 
@@ -24,12 +25,15 @@ Your customer data never passes through our servers.
 |---|---|
 | `supabase/migrations/` | The schema: company-scoped tables, row-level security, the billing lock, the audit trail, the attention list |
 | `packages/domain/` | The one copy of the hours, money and work-segment math, in pure TypeScript for Deno, browsers, Node and React Native |
+| `packages/client/` | The queries and writes the MCP server and the web desk share: pricing, invoice drafts, the review, change history and undo |
 | `packages/export/` | The export bundle: full export, verified restore, and moves between servers |
 | `supabase/functions/mcp/` | The MCP server agents connect to: OAuth 2.1 sign-in, 42 tools, filtered by the level the owner picked |
 | `supabase/functions/pair/` | Swaps a phone's one-time pairing code for an owner session |
 | `apps/web/` | The page where the owner approves an agent, changes its level or disconnects it |
+| `apps/desk/` | The web desk: the owner checks the day, fixes punches and expenses, drafts invoices and undoes agent changes |
 | `installer/` | A scripted install that an agent can run and verify end to end |
 | `tests/db/`, `tests/mcp/` | Contract tests against a real local Supabase: tenancy, permission levels, billing lock, audit and undo, attention, export round trip, and every MCP tool over real OAuth |
+| `tests/desk/` | The owner's evening on the web desk, in a real browser |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md), [install guide for agents](docs/INSTALL-FOR-AGENTS.md), [connecting an agent](docs/AGENT-CONNECT.md), [connecting a phone](docs/PHONE-CONNECT.md), [export format](docs/EXPORT-FORMAT.md), design and plan |
 
 ## Install
@@ -66,7 +70,10 @@ pnpm db:reset        # apply migrations
 pnpm test            # domain unit tests
 pnpm test:db         # database contract tests against the local stack
 pnpm test:mcp        # MCP server tests, over real OAuth
-pnpm web             # the consent page on http://127.0.0.1:3000
+pnpm test:desk       # web desk tests
+pnpm desk:build      # build the web desk
+pnpm web             # the consent page, and the desk at /desk/, on http://127.0.0.1:3000
+pnpm test:e2e        # the desk in a real browser (first: pnpm exec playwright install chromium)
 ```
 
 ## Roadmap
@@ -74,7 +81,7 @@ pnpm web             # the consent page on http://127.0.0.1:3000
 1. **Foundation** — schema, RLS, billing lock, shared logic, export bundle, installer. *Built.*
 2. **Agent interface** — MCP server on Supabase Edge Functions, OAuth 2.1 sign-in with the permission-level choice, tools, attention list with a phone safety net, "by agent" activity and undo. *Built.*
 3. **Phone companion** — the Pocket Secretary Android app connects to your own server, with an offline queue and a one-way move from Pocket Secretary's cloud. *Built and tested on a phone; not in a released app version yet.*
-4. **Web desk** — review, fix, invoice.
+4. **Web desk** — review, fix, invoice. *The evening review is built; billing and the other screens are next.*
 5. **Release** — security, compatibility and reliability validation on Supabase Cloud and Docker.
 
 ## License

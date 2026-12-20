@@ -323,6 +323,15 @@ describe('ready to bill', () => {
 });
 
 describe('agent changes', () => {
+  it('a new record lists only what was filled in', async () => {
+    const fields = { address: { from: null, to: '' }, phone: { from: null, to: '555-0100' } };
+    db.changeRequests.mockResolvedValue([request({ changes: [{ eventId: 1, table: 'customers', recordId: 'x', action: 'insert', label: 'Ruiz', fields }] })]);
+    const user = open();
+    await user.click(await screen.findByRole('button', { name: 'See' }));
+    expect(screen.getByText('phone: 555-0100')).toBeTruthy();
+    expect(screen.queryByText(/^address/)).toBeNull();
+  });
+
   it('counts what stands, shows what changed, and asks twice before undoing', async () => {
     db.changeRequests.mockResolvedValue([request(), request({ request: 6, undoId: 60, undone: true })]);
     const user = open();

@@ -29,6 +29,12 @@ same numbers.
 The database also refuses to issue an invoice whose totals don't match its
 lines, so a client that skipped the shared math can't print a wrong invoice.
 
+Between the two sits `packages/client`: the queries and writes that more than
+one client needs, such as pricing unbilled work, drafting an invoice, the
+evening review and the change history. It takes any Supabase client and holds
+no privileges. The MCP function and the web desk both call it, so the owner's
+agent and the owner's screen name the same total.
+
 ## Tenancy
 
 Every business table carries `company_id`. RLS admits a request to a company
@@ -142,6 +148,22 @@ never skipped. Writes go through `apply_changes` with ids the phone made, so a
 replayed write never duplicates. Settings only an app needs (schedule,
 branding, invoice layout) live in `company_settings`, one row per key.
 Details: [PHONE-CONNECT.md](PHONE-CONNECT.md).
+
+## Web desk
+
+`apps/desk` is a static React app with no server of its own. One published copy
+serves every install: the server's host and publishable key are in the address
+after the `#`, which browsers never send to the site hosting the page. An
+owner's own copy reads `config.json` instead. The owner signs in with an
+emailed code and gets a first-party session, held to every rule in the
+database.
+
+The review page shows what needs the owner, the day's work, what is ready to
+bill, and what agents changed. A punch needs a look when it runs over 14 hours,
+or 10 hours or more with no break; confirming it sets `punches.time_ok_at`,
+which the database clears when the times change. Each save is one
+`apply_changes` call, so it undoes as one. Days and times are in the company's
+time zone, whatever the browser's.
 
 ## Import
 

@@ -72,6 +72,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .reasons span + span::before { content: " · "; }
 .changes > li + li { margin-top: .5rem; }
 label.inline { margin: 0; }
+select { min-height: 2.75rem; }
 input.short { width: 7rem; }
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; justify-items: start; padding-top: .9rem; border-top: 1px dashed var(--line); }
 .editor > div { width: 100%; }
@@ -81,6 +82,8 @@ input.short { width: 7rem; }
 [hidden] { display: none !important; }
 
 @media (max-width: 640px) {
+  .side .business { width: 100%; }
+  .side nav { margin-left: -.6rem; }
   .row { flex-direction: column; align-items: stretch; }
   .row .actions > button { flex: 1; }
   .fields { grid-template-columns: minmax(0, 1fr); }

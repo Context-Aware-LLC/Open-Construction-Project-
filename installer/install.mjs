@@ -203,6 +203,13 @@ function consentSite(server) {
   return `${consentBase}/s/${new URL(server.url).host}/${server.publishableKey}`;
 }
 
+// The web desk sits beside the consent page. On a shared copy it learns the
+// server from the part after the #.
+function deskUrl(server, site) {
+  if (target === 'local') return `${site}/desk/`;
+  return `${consentBase}/desk/#/s/${new URL(server.url).host}/${server.publishableKey}/review`;
+}
+
 async function agentSignIn(server) {
   const site = consentSite(server);
   if (target === 'cloud') {
@@ -387,13 +394,15 @@ async function main() {
       schema_version: h.schema_version,
       mcp_url: mcpUrl,
       agents_page: `${site}/connections`,
+      desk_url: deskUrl(server, site),
       pairing_code: phone.code,
       pairing_qr: phone.qrPath,
       notes: [
         'The owner signs in with an emailed code; there is no password.',
+        'desk_url is the web desk, where the owner checks the day, fixes it and drafts invoices. Give it to them to bookmark.',
         'To connect the phone, show the owner pairing_qr and have them scan it in the app (or paste pairing_code). It works once, for 24 hours. Treat it like a password until it is used.',
         'To connect an agent, give it mcp_url. It sends the owner to a page to sign in and choose what the agent may do. agents_page lists connected agents, to change a level or disconnect one.',
-        target === 'local' ? 'Run pnpm web so the consent page answers on http://127.0.0.1:3000.' : null,
+        target === 'local' ? 'Run pnpm desk:build, then pnpm web, so the consent page and the web desk answer on http://127.0.0.1:3000.' : null,
         target === 'cloud'
           ? 'Free Supabase projects pause after 7 days without database activity. A heartbeat agent checking the attention list keeps it awake; otherwise un-pause it from the dashboard.'
           : null,

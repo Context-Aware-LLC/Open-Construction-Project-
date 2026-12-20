@@ -1,4 +1,5 @@
-# Unit tests and types, then the contract tests against a real local Supabase.
+# Unit tests and types, then the contract and browser tests against a real
+# local Supabase.
 name: CI
 on:
   push:
@@ -28,6 +29,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm test:desk
+      - run: pnpm desk:build
       - run: pnpm db:start
       - run: pnpm test:db
       - run: pnpm test:mcp
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e

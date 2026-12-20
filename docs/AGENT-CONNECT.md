@@ -106,6 +106,9 @@ in their browser.
 it to `404.html`), or serve the site at the site URL itself with a
 `config.json` next to it: `{"url": "<server url>", "publishable_key": "…"}`.
 
+The web desk goes beside it: run `pnpm desk:build` and copy `apps/desk/dist`
+to `desk/` on the same host.
+
 **Docker.** Set `GOTRUE_SITE_URL` in the self-hosted `.env` to the value the
 installer prints, along with `GOTRUE_OAUTH_SERVER_ENABLED=true` and
 `GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION=true`.

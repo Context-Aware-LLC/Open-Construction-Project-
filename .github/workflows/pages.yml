@@ -1,11 +1,11 @@
 # Publishes apps/web as the shared consent page that installs point their
-# sign-in at (docs/AGENT-CONNECT.md). The consent page doubles as 404.html, so
+# sign-in at (docs/AGENT-CONNECT.md), and the web desk under /desk/. The consent page doubles as 404.html, so
 # any /s/<host>/<key>/oauth/consent path opens it. Skips while Pages is off.
 name: Web pages
 on:
   push:
     branches: [main]
-    paths: ['apps/web/**', '.github/workflows/pages.yml']
+    paths: ['apps/web/**', 'apps/desk/**', 'packages/**', 'pnpm-lock.yaml', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,11 +28,19 @@ jobs:
           git init -q --object-format=sha256 .
           git fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
           git checkout -q FETCH_HEAD
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm desk:build
       - name: Build the site
         run: |
           mkdir -p site
           cp -r apps/web/index.html apps/web/oauth site/
           cp apps/web/oauth/consent/index.html site/404.html
+          cp -r apps/desk/dist site/desk
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

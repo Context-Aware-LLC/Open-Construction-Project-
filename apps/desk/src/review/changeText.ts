@@ -62,9 +62,10 @@ export function changeLines(ctx: Ctx, c: Change): string[] {
   for (const [field, { from, to }] of Object.entries(c.fields)) {
     if (c.action !== 'update') {
       const name = FIELDS[field];
-      const value = valueText(ctx, field, c.action === 'insert' ? to : from);
-      // The title already says the label.
-      if (name && value !== c.label) lines.push(`${name}: ${value}`);
+      const raw = c.action === 'insert' ? to : from;
+      const value = valueText(ctx, field, raw);
+      // The title already says the label, and an empty field says nothing.
+      if (name && raw != null && raw !== '' && value !== c.label) lines.push(`${name}: ${value}`);
     } else if (/_id$|_path$/.test(field)) {
       // An id means nothing to a person; that it moved does.
       lines.push(`${field.replace(/_(id|path)$/, '').replace(/_/g, ' ')} changed`);

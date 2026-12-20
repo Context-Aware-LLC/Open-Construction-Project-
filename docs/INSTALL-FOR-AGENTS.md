@@ -77,6 +77,8 @@ node installer/install.mjs --target cloud --project-ref <ref> --check-only
   Adding it starts a sign-in where they choose what the agent may do. Their
   `agents_page` lists connected agents, to change a level or disconnect one.
   See [AGENT-CONNECT.md](AGENT-CONNECT.md).
+- `desk_url` is the web desk, where they check the day, fix it and draft
+  invoices. They sign in with an emailed code. Have them bookmark it.
 - **Show them `pairing_qr`** (an SVG file) to scan with the phone app, or give
   them `pairing_code` to paste. It works once, within 24 hours; don't keep a
   copy. See [PHONE-CONNECT.md](PHONE-CONNECT.md).

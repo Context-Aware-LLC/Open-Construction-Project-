@@ -1,4 +1,4 @@
-import { confirmPunch, finishAttention, setJobRate, type NeedsItem, type Reason } from '@open-construction/client';
+import { confirmPunch, finishAttention, moneyText, setJobRate, type NeedsItem, type Reason } from '@open-construction/client';
 import { parseAmount } from '@open-construction/domain';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
@@ -6,12 +6,13 @@ import { clock, shortDay, span } from '../format.ts';
 import { Problem } from '../problem.tsx';
 import { useCtx } from '../session.tsx';
 import { Block, useHeading, useSave } from './block.tsx';
+import { ExpenseEditor } from './ExpenseEditor.tsx';
 import { PunchEditor } from './PunchEditor.tsx';
 import { useEditing } from './useEditing.ts';
 import { Who } from './Who.tsx';
 
 type PunchItem = Extract<NeedsItem, { kind: 'punch' }>;
-const keyOf = (i: NeedsItem) => (i.kind === 'punch' ? i.punch.id : i.kind === 'attention' ? i.id : i.jobId);
+const keyOf = (i: NeedsItem) => (i.kind === 'punch' ? i.punch.id : i.kind === 'expense' ? i.expense.id : i.kind === 'attention' ? i.id : i.jobId);
 
 export function NeedsYou({ query }: { query: UseQueryResult<NeedsItem[]> }) {
   const { heading, settle } = useHeading();
@@ -30,6 +31,7 @@ export function NeedsYou({ query }: { query: UseQueryResult<NeedsItem[]> }) {
             {rows.map((i) => {
               if (i.kind === 'attention') return <Notice key={i.id} item={i} settle={settle} />;
               if (i.kind === 'rate') return <Rate key={i.jobId} item={i} settle={settle} />;
+              if (i.kind === 'expense') return <StrayExpense key={i.expense.id} item={i} open={editing.isOpen(i)} onFix={() => editing.open(i)} onClose={close} />;
               return <OddPunch key={i.punch.id} item={i} open={editing.isOpen(i)} onFix={() => editing.open(i)} onClose={close} settle={settle} />;
             })}
           </ul>
@@ -88,6 +90,31 @@ function OddPunch({ item, open, onFix, onClose, settle }: { item: PunchItem; ope
       </div>
       {right.error && <Problem error={right.error} />}
       {open && <PunchEditor punch={punch} onClose={onClose} />}
+    </li>
+  );
+}
+
+// An expense in the "no job" bucket: only a job can bill it.
+function StrayExpense({ item, open, onFix, onClose }: { item: Extract<NeedsItem, { kind: 'expense' }>; open: boolean; onFix: () => void; onClose: () => void }) {
+  const ctx = useCtx();
+  const { expense } = item;
+  const name = expense.merchant ?? expense.description ?? 'Expense';
+  const day = shortDay(expense.spentAt, ctx().company.time_zone);
+  return (
+    <li>
+      <div className="row">
+        <div className="what">
+          <Who name={name} />
+          <p className="reasons">{moneyText(ctx(), expense.amount)}, no job</p>
+          <p className="muted">{day}</p>
+        </div>
+        <div className="actions">
+          <button type="button" aria-label={`Fix: ${name}, ${day}`} aria-expanded={open} data-edit={expense.id} onClick={open ? onClose : onFix}>
+            Fix
+          </button>
+        </div>
+      </div>
+      {open && <ExpenseEditor expense={expense} onClose={onClose} />}
     </li>
   );
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findServer, parseHash, rememberServer } from '../src/server.ts';
@@ -20,6 +21,11 @@ describe('parseHash', () => {
     expect(parseHash('')).toEqual({ server: null, screen: 'review' });
     expect(parseHash('#/review')).toEqual({ server: null, screen: 'review' });
     expect(parseHash('#/s/abc.supabase.co/k').screen).toBe('review');
+  });
+
+  it('an own copy served over http may reach a server on the same network', () => {
+    const csp = /Content-Security-Policy" content="([^"]*)"/.exec(readFileSync('index.html', 'utf8'))![1]!;
+    expect(/connect-src ([^;]*)/.exec(csp)![1]!.split(' ')).toContain('http:');
   });
 
   it('takes nothing but a host name as the host', () => {

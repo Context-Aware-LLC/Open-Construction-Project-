@@ -3,7 +3,7 @@
 // so a field nobody touched is never written: the inputs hold whole minutes,
 // and stored times have seconds.
 import { fromZoned, localDateKey, parseAmount, toAmountInput, toDate, zonedIso } from '../../domain/src/index.ts';
-import { Refusal, type Company, type Op, type Row } from './context.ts';
+import { newId, Refusal, type Company, type Op, type Row } from './context.ts';
 import type { ExpenseView, PunchView } from './review.ts';
 
 // Times are YYYY-MM-DDTHH:mm in company time, what a datetime-local input
@@ -13,6 +13,8 @@ export interface PunchEdit {
   start: string;
   end: string;
   notes: string;
+  // A new break brings its own id, so saving again after a lost reply can't
+  // add it twice and take its time off the hours twice.
   breaks: { id?: string; start: string; end: string }[];
 }
 
@@ -82,7 +84,7 @@ export function punchOps(p: PunchView, edit: PunchEdit, timeZone: string): Op[] 
       // By the minute, as typed: the seconds a tap recorded don't count.
       if (minute(bStart) < minute(start) || (end && minute(bEnd!) > minute(end))) throw invalid('A break is outside the punch.');
       if (!stored) {
-        added.push({ id: crypto.randomUUID(), punch_id: p.id, start_at: bStart.toISOString(), end_at: bEnd?.toISOString() ?? null });
+        added.push({ id: b.id ?? newId(), punch_id: p.id, start_at: bStart.toISOString(), end_at: bEnd?.toISOString() ?? null });
         continue;
       }
       const change: Row = {};
@@ -93,7 +95,7 @@ export function punchOps(p: PunchView, edit: PunchEdit, timeZone: string): Op[] 
     const kept = new Set(edit.breaks.map((b) => b.id));
     const removed = p.breaks.filter((b) => !kept.has(b.id)).map((b) => b.id);
     if (removed.length) ops.unshift({ op: 'delete', table: 'breaks', ids: removed });
-    if (added.length) ops.push({ op: 'insert', table: 'breaks', rows: added });
+    if (added.length) ops.push({ op: 'insert', table: 'breaks', rows: added, if_absent: true });
   }
   if (Object.keys(set).length) ops.unshift({ op: 'update', table: 'punches', id: p.id, set });
   return ops;

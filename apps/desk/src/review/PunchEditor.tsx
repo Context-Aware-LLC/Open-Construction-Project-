@@ -1,4 +1,4 @@
-import { apply, punchForm, punchOps, type PunchEdit, type PunchView } from '@open-construction/client';
+import { apply, newId, punchForm, punchOps, type PunchEdit, type PunchView } from '@open-construction/client';
 import { useId, useState } from 'react';
 import { useCtx } from '../session.tsx';
 import { EditorForm, JobPicker } from './EditorForm.tsx';
@@ -10,7 +10,7 @@ type BreakEdit = PunchEdit['breaks'][number];
 function newBreak(edit: PunchEdit): BreakEdit {
   const day = edit.start.slice(0, 10);
   const lunch = { start: `${day}T12:00`, end: `${day}T12:30` };
-  return day && edit.start <= lunch.start && (!edit.end || lunch.end <= edit.end) ? lunch : { start: edit.start, end: edit.start };
+  return day && edit.start <= lunch.start && (!edit.end || lunch.end <= edit.end) ? { id: newId(), ...lunch } : { id: newId(), start: edit.start, end: edit.start };
 }
 
 export function PunchEditor({ punch, onClose }: { punch: PunchView; onClose: () => void }) {

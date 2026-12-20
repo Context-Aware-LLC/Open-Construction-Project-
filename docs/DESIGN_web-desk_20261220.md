@@ -73,7 +73,7 @@ AGENT CHANGES TODAY   6                  [See / undo]
   - longer than 14 hours;
   - 10 hours or longer with no break;
   - overlapping another punch by the same person;
-- unbilled time in the "no job" bucket, to assign to a job;
+- unbilled time and expenses in the "no job" bucket, to assign to a job;
 - unbilled time on a job with no hourly rate, which can't be invoiced until one is set;
 - issued invoices nobody has marked as sent to the customer.
 
@@ -165,7 +165,7 @@ Access stays in the database's `private` functions; the desk only hides what it 
 
 ## Build order
 
-1. **Shared code and the review page:** `packages/client`, the app shell, sign-in, review, punch and
+1. **Shared code and the review page** (built 2026-12-20): `packages/client`, the app shell, sign-in, review, punch and
    expense editing, undo.
 2. **Billing:** draft editor, issue, payment, void, the `document` function, Mark sent, the agent's PDF tool.
 3. **The rest:** calendar, customers, jobs, activity, agents, settings, phone pairing, export.

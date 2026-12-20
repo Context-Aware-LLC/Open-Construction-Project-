@@ -54,6 +54,13 @@ describe('needs you: punches', () => {
     expect((await rest(d.o.token, `punches?id=eq.${p}`))[0].time_ok_at).not.toBeNull();
   });
 
+  it('an unbilled expense with no job needs one, or it would never be billed', async () => {
+    const d = await desk();
+    const e = await d.expense(await d.job('No job', { system: true }), 84, '2026-11-02T18:00:00Z');
+    await d.expense(await d.job(), 20, '2026-11-02T18:00:00Z');
+    expect(await needsYou(d.ctx)).toEqual([{ kind: 'expense', expense: expect.objectContaining({ id: e, amount: 84, merchant: 'Lumber yard', billing: 'unbilled' }) }]);
+  });
+
   it('a punch with no job, or still running since yesterday, can’t just be confirmed', async () => {
     const d = await desk();
     await d.punch(await d.job('No job', { system: true }), '2026-12-19T16:00:00Z', '2026-12-19T18:00:00Z');

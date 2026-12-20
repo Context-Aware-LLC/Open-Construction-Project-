@@ -1,7 +1,7 @@
 // Building documents from unbilled work. Totals come from packages/domain and
 // the database checks them again when a document is issued.
 import { documentTotals, expenseLine, punchLine, totalHours, type BillingLine } from '../../domain/src/index.ts';
-import { all, apply, dayAfter, dayStart, money, must, Refusal, type Ctx, type Row } from './context.ts';
+import { all, apply, dayAfter, dayStart, money, must, newId, Refusal, type Ctx, type Row } from './context.ts';
 import { asPunch, jobsWithRates, PUNCH_COLUMNS } from './work.ts';
 
 export type Kind = 'invoice' | 'report';
@@ -124,7 +124,7 @@ export async function createInvoiceDraft(ctx: Ctx, input: InvoiceDraftInput): Pr
     throw new Refusal('nothing_to_bill', 'No unbilled work matches.', skippedOpen ? 'The clock is still running on this job; clock out first.' : undefined);
   }
   const tax = await companyTax(ctx);
-  const id = crypto.randomUUID();
+  const id = newId();
   await apply(ctx, [
     {
       op: 'insert',

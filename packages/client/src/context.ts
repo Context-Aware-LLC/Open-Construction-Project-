@@ -103,6 +103,17 @@ export async function apply(ctx: Ctx, ops: Op[]): Promise<OpResult[]> {
   return must(ctx.db.rpc('apply_changes', { p_company: ctx.company.company_id, p_ops: ops }));
 }
 
+// A new record's id. Browsers leave randomUUID out on a page served over plain
+// http, which is how an owner's own copy may run on their network.
+export function newId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const hex = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
 // ---------------------------------------------------------------------------
 // Times: people and agents speak the company's wall clock.
 

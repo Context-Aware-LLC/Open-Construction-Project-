@@ -41,6 +41,8 @@ export type Reason = PunchFlag | 'auto_clock_out' | 'no_job';
 
 export type NeedsItem =
   | { kind: 'punch'; punch: PunchView; reasons: Reason[]; attentionId: string | null; canConfirm: boolean }
+  // Filed under "no job", so nothing would ever bill it.
+  | { kind: 'expense'; expense: ExpenseView }
   | { kind: 'attention'; id: string; title: string; body: string | null; urgent: boolean }
   | { kind: 'rate'; jobId: string; jobName: string; hours: number };
 
@@ -78,6 +80,22 @@ function punchView(ctx: Ctx, p: Row, workerOf: (userId: string) => string | null
   };
 }
 
+const EXPENSE_COLUMNS = 'id, job_id, amount, merchant, description, spent_at, billing_status, receipt_path';
+
+function expenseView(e: Row): ExpenseView {
+  return {
+    id: e.id,
+    jobId: e.job_id,
+    jobName: e.job?.name ?? '?',
+    amount: Number(e.amount),
+    merchant: e.merchant,
+    description: e.description,
+    spentAt: e.spent_at,
+    billing: e.billing_status,
+    hasReceipt: !!e.receipt_path,
+  };
+}
+
 // Dates, not text: every punch is compared with every other.
 function flaggable(p: Row): FlaggablePunch {
   return { ...asPunch(p), start: toDate(p.start_at), end: toDate(p.end_at), id: p.id, userId: p.user_id, timeOk: p.time_ok_at != null };
@@ -86,8 +104,11 @@ function flaggable(p: Row): FlaggablePunch {
 // Everything waiting on the owner, whenever it happened, so a skipped evening
 // loses nothing.
 export async function needsYou(ctx: Ctx): Promise<NeedsItem[]> {
-  const [punches, attention, work, workerOf] = await Promise.all([
+  const [punches, strays, attention, work, workerOf] = await Promise.all([
     all((from, to) => rowsOf(ctx, 'punches', COLUMNS).eq('billing_status', 'unbilled').order('start_at').order('id').range(from, to)),
+    all((from, to) =>
+      rowsOf(ctx, 'expenses', `${EXPENSE_COLUMNS}, job:jobs!inner(name, system)`).eq('billing_status', 'unbilled').eq('job.system', true).order('spent_at').order('id').range(from, to)
+    ),
     all((from, to) => rowsOf(ctx, 'attention_items', '*').is('resolved_at', null).order('created_at').order('id').range(from, to)),
     unbilledWork(ctx),
     workerNames(ctx),
@@ -133,6 +154,7 @@ export async function needsYou(ctx: Ctx): Promise<NeedsItem[]> {
     ...odd.filter((i) => i.attentionId),
     ...notices.filter((i) => i.urgent),
     ...odd.filter((i) => !i.attentionId),
+    ...strays.map((e) => ({ kind: 'expense' as const, expense: expenseView(e) })),
     ...notices.filter((i) => !i.urgent),
     ...work
       .filter((w) => !w.system && w.unbilled.rate == null && w.unbilled.hours > 0)
@@ -152,21 +174,11 @@ export async function dayWork(
     all((from, to) => rowsOf(ctx, table, columns).gte(at, start).lt(at, end).order(at).order('id').range(from, to));
   const [punchRows, expenseRows, workerOf] = await Promise.all([
     within('punches', COLUMNS, 'start_at'),
-    within('expenses', 'id, job_id, amount, merchant, description, spent_at, billing_status, receipt_path, job:jobs(name)', 'spent_at'),
+    within('expenses', `${EXPENSE_COLUMNS}, job:jobs(name)`, 'spent_at'),
     workerNames(ctx),
   ]);
   const punches = punchRows.map((p) => punchView(ctx, p, workerOf));
-  const expenses = expenseRows.map((e) => ({
-    id: e.id,
-    jobId: e.job_id,
-    jobName: e.job?.name ?? '?',
-    amount: Number(e.amount),
-    merchant: e.merchant,
-    description: e.description,
-    spentAt: e.spent_at,
-    billing: e.billing_status,
-    hasReceipt: !!e.receipt_path,
-  }));
+  const expenses = expenseRows.map(expenseView);
   return {
     punches,
     expenses,

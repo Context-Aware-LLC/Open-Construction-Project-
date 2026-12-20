@@ -108,6 +108,30 @@ describe('the page', () => {
     expect(db.dayWork).toHaveBeenCalledWith(expect.anything(), '2026-12-20');
   });
 
+  it('an expense with no job can be given one', async () => {
+    db.needsYou.mockResolvedValue([{ kind: 'expense', expense: { ...expense, jobId: 'none', jobName: 'No job' } }]);
+    const user = open();
+    const needs = block('Needs you');
+    expect(await within(needs).findByText('$84.00, no job')).toBeTruthy();
+    await user.click(within(needs).getByRole('button', { name: 'Fix: Lumber yard, Dec 20' }));
+    await user.selectOptions(await within(needs).findByLabelText('Job'), await within(needs).findByRole('option', { name: 'Fence' }));
+    await user.click(within(needs).getByRole('button', { name: 'Save' }));
+    expect(db.apply.mock.calls[0]![1]).toEqual([{ op: 'update', table: 'expenses', id: 'e1', set: { job_id: 'j2' } }]);
+  });
+
+  it('a break saved again after a lost reply is the same break', async () => {
+    db.needsYou.mockResolvedValue([odd(['no_break'])]);
+    db.apply.mockRejectedValueOnce(new Error('Failed to fetch'));
+    const user = open();
+    await user.click(await screen.findByRole('button', { name: /^Fix/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a break' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(db.apply).toHaveBeenCalledTimes(2));
+    expect(db.apply.mock.calls[1]![1]).toEqual(db.apply.mock.calls[0]![1]);
+  });
+
   it('says so when nothing is waiting', async () => {
     open();
     expect(await screen.findByText('Nothing needs you tonight.')).toBeTruthy();
@@ -270,7 +294,7 @@ describe('editing', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(db.apply).toHaveBeenCalledTimes(1));
     expect(db.apply.mock.calls[0]![1]).toEqual([
-      { op: 'insert', table: 'breaks', rows: [expect.objectContaining({ punch_id: 'p1', start_at: '2026-12-20T20:00:00.000Z', end_at: '2026-12-20T20:45:00.000Z' })] },
+      { op: 'insert', table: 'breaks', if_absent: true, rows: [expect.objectContaining({ punch_id: 'p1', start_at: '2026-12-20T20:00:00.000Z', end_at: '2026-12-20T20:45:00.000Z' })] },
     ]);
   });
 

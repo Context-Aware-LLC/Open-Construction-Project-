@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { expenseForm, expenseOps, punchForm, punchOps, type Company, type ExpenseView, type PunchEdit, type PunchView } from '../src/index.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { expenseForm, expenseOps, newId, punchForm, punchOps, type Company, type ExpenseView, type PunchEdit, type PunchView } from '../src/index.ts';
 
 const LA = 'America/Los_Angeles';
 const company = (currency = 'USD'): Company => ({ company_id: 'c', name: 'Test Co', currency, time_zone: LA, level: 'money', connection_id: null });
@@ -70,6 +70,7 @@ describe('editing a punch', () => {
       {
         op: 'insert',
         table: 'breaks',
+        if_absent: true,
         rows: [{ id: expect.any(String), punch_id: 'p1', start_at: '2026-12-10T18:00:00.000Z', end_at: '2026-12-10T18:15:00.000Z' }],
       },
     ]);
@@ -93,11 +94,29 @@ describe('editing a punch', () => {
     expect(save(punch(), { breaks: [{ start: '2026-12-10T08:00', end: '2026-12-10T08:10' }] })).toHaveLength(2);
   });
 
+  it('saving twice, when the first reply was lost, adds a new break once', () => {
+    const breaks = [{ id: 'new1', start: '2026-12-10T12:00', end: '2026-12-10T12:30' }];
+    const p = punch({ breaks: [] });
+    expect(save(p, { breaks })).toEqual([{ op: 'insert', table: 'breaks', if_absent: true, rows: [expect.objectContaining({ id: 'new1', punch_id: 'p1' })] }]);
+    expect(save(p, { breaks })).toEqual(save(p, { breaks }));
+  });
+
+  it('makes ids on a page served over plain http, where randomUUID is missing', () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const ids = [newId(), newId()];
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(ids[0]).not.toBe(ids[1]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('a running punch may keep no end, and so may its break', () => {
     const running = punch({ endAt: null, breaks: [] });
     expect(save(running, { notes: 'Still at it' })).toHaveLength(1);
     expect(save(running, { breaks: [{ start: '2026-12-10T12:00', end: '' }] })).toEqual([
-      { op: 'insert', table: 'breaks', rows: [expect.objectContaining({ punch_id: 'p1', end_at: null })] },
+      { op: 'insert', table: 'breaks', if_absent: true, rows: [expect.objectContaining({ punch_id: 'p1', end_at: null })] },
     ]);
   });
 

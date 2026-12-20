@@ -391,7 +391,7 @@ Explicit exclusions from v1
 - Hosted subscription billing
 - Competitor-specific importers
 - Public customer booking page
-- Multi-user crews
+- Multi-user crews (the foundation must still allow them: see "Room to grow" in the design doc)
 - iOS application
 - Forced migration of existing Firebase users
 Implementation principles

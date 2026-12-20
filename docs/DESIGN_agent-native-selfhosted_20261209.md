@@ -84,7 +84,8 @@ of what's built next.
 - Pushing messages into a specific agent (one integration per agent; many accept none).
 - The hosted plan and its billing. Later, if there is traction; the schema is built multi-tenant
   so hosted runs the same code.
-- Multi-user crews, iOS (unchanged from Pocket Secretary).
+- Multi-user crews in v1 (see "Room to grow" for what v1 must leave possible).
+- iOS (unchanged from Pocket Secretary).
 
 ## Anti-goals (failure even if it works)
 
@@ -94,6 +95,28 @@ of what's built next.
 - **In self-hosted mode, customer data passes through our servers.**
 - **The agent and the app disagree about the numbers.** Hours, money and segments come from one
   shared implementation.
+
+## Room to grow: companies of 2 to 500
+
+Decided 2026-12-20 (Sam): **build solo first, on a foundation that can take companies of 2 to 500
+employees.** Crew features stay out of v1; solo work must not close these doors:
+
+- **Roles beyond owner and employee,** such as foreman and office, with access by crew or job, not
+  only the whole company. Keep access decisions in the `private` access functions, so a new role
+  changes one place and not every client.
+- **Each person sees their own slice.** Today every member can read the whole company and edit
+  anyone's hours, in RLS and in the phone's change feed. Both must be scoped before any employee
+  account exists.
+- **Every worker can connect their own agent.** Connections stay per person, and an agent never
+  outranks the person it acts for.
+- **Work belongs to a person.** Punches, expenses and work marks keep their `user_id`; new code must
+  not assume a company has one worker. Assignments, and hours by worker, come with crews.
+- **Joining is by invitation.** Sign-ups stay closed; pairing today only makes owner sessions.
+- **Hosted for larger companies.** Self-hosting suits a small crew; a larger one will want someone
+  accountable for uptime and support. The schema stays multi-tenant for this.
+
+Order when crews start: access, then invitations and pairing, then time by worker, then assignments.
+Payroll: start with an export, not a payroll engine.
 
 ## Constraints
 

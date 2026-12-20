@@ -1,6 +1,6 @@
 # Web desk: design (2026-12-20)
 
-Status: draft for Sam's approval. Build step 4 of
+Status: approved by Sam, 2026-12-20. Build step 4 of
 [DESIGN_agent-native-selfhosted_20261209.md](DESIGN_agent-native-selfhosted_20261209.md).
 
 ## Intent
@@ -182,7 +182,7 @@ project's CPU limit. If it can't fit, come back before building further on it.
 - The existing unit, database and MCP tests still pass, with new ones for the database changes.
 - It's usable at phone width and by keyboard.
 
-## Claude's calls (Sam to check)
+## Claude's calls (approved with the design)
 
 - 14 hours, and 10 hours with no break, as the odd-punch limits.
 - Issued invoices not marked sent show up under Needs you.

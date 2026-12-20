@@ -1,5 +1,6 @@
 // The business itself, the attention list, and the history of changes.
 import { z } from 'npm:zod@^4.3.6';
+import { fieldChanges, ownFields } from '../../../../packages/client/src/index.ts';
 import { local, must, page, paged, range, today, type Row } from '../context.ts';
 import { tool } from '../tool.ts';
 
@@ -168,18 +169,7 @@ function item(ctx: Parameters<typeof local>[0], i: Row) {
 }
 
 function diff(e: Row): Record<string, { from: unknown; to: unknown }> | Row | null {
-  if (e.action === 'insert') return strip(e.after);
-  if (e.action === 'delete') return strip(e.before);
-  const out: Record<string, { from: unknown; to: unknown }> = {};
-  for (const k of Object.keys(e.after ?? {})) {
-    if (k === 'updated_at') continue;
-    if (JSON.stringify(e.after[k]) !== JSON.stringify(e.before?.[k])) out[k] = { from: e.before?.[k], to: e.after[k] };
-  }
-  return out;
-}
-
-function strip(row: Row | null): Row | null {
-  if (!row) return null;
-  const { company_id: _c, created_at: _a, updated_at: _u, created_by: _b, ...rest } = row;
-  return rest;
+  if (e.action === 'insert') return e.after && ownFields(e.after);
+  if (e.action === 'delete') return e.before && ownFields(e.before);
+  return fieldChanges(e.before, e.after);
 }

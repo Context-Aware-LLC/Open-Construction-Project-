@@ -1,7 +1,7 @@
 // Reading punches and pricing work: the shared math from packages/domain,
 // fed from the database.
-import { punchHours, type PunchLike } from '../../../packages/domain/src/index.ts';
-import { must, money, rateFor, type Ctx, type Row } from './context.ts';
+import { punchHours, type PunchLike } from '../../domain/src/index.ts';
+import { all, must, money, rateFor, type Ctx, type Row } from './context.ts';
 
 export const PUNCH_COLUMNS = '*, breaks(id, start_at, end_at, note)';
 
@@ -26,8 +26,11 @@ export interface Priced {
 // Each job with its customer and the rate it bills at.
 export async function jobsWithRates(ctx: Ctx, jobIds: string[]): Promise<Map<string, Priced>> {
   if (jobIds.length === 0) return new Map();
+  // Ids travel in the address, so look them up a hundred at a time.
+  const ids = [...new Set(jobIds)];
+  const chunks = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
   const [jobs, company] = await Promise.all([
-    must<Row[]>(ctx.db.from('jobs').select('*, customer:customers(*)').in('id', [...new Set(jobIds)])),
+    Promise.all(chunks.map((c) => must<Row[]>(ctx.db.from('jobs').select('*, customer:customers(*)').in('id', c)))).then((r) => r.flat()),
     must<Row>(ctx.db.from('companies').select('default_hourly_rate').eq('id', ctx.company.company_id).single()),
   ]);
   return new Map(jobs.map((j) => [j.id, { job: j, customer: j.customer ?? null, rate: rateFor(j, j.customer, company.default_hourly_rate) }]));
@@ -48,13 +51,12 @@ export interface Unbilled {
 // Finished, unbilled work per job: hours at the job's rate plus expenses.
 // A punch still running counts nothing until it ends.
 export async function unbilledByJob(ctx: Ctx, filter: { jobIds?: string[] } = {}): Promise<Unbilled[]> {
-  let pq = ctx.db.from('punches').select(PUNCH_COLUMNS).eq('company_id', ctx.company.company_id).eq('billing_status', 'unbilled');
-  let eq = ctx.db.from('expenses').select('job_id, amount').eq('company_id', ctx.company.company_id).eq('billing_status', 'unbilled');
-  if (filter.jobIds) {
-    pq = pq.in('job_id', filter.jobIds);
-    eq = eq.in('job_id', filter.jobIds);
-  }
-  const [punches, expenses] = await Promise.all([must<Row[]>(pq), must<Row[]>(eq)]);
+  const unbilled = (table: string, columns: string) =>
+    all((from, to) => {
+      const q = ctx.db.from(table).select(columns).eq('company_id', ctx.company.company_id).eq('billing_status', 'unbilled');
+      return (filter.jobIds ? q.in('job_id', filter.jobIds) : q).order('id').range(from, to);
+    });
+  const [punches, expenses] = await Promise.all([unbilled('punches', PUNCH_COLUMNS), unbilled('expenses', 'id, job_id, amount')]);
   const jobIds = [...new Set([...punches.map((p) => p.job_id), ...expenses.map((e) => e.job_id)])];
   const priced = await jobsWithRates(ctx, jobIds);
   return jobIds

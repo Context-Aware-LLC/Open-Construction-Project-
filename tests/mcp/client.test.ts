@@ -1,0 +1,85 @@
+// packages/client through the owner's own session, as the web desk uses it,
+// checked against what the agent is told.
+import { describe, expect, it } from 'vitest';
+import { changeRequests, createInvoiceDraft, unbilledByJob, undo } from '../../packages/client/src/index.ts';
+import { connect, deskCtx, owner, rest } from './helpers.ts';
+
+async function jobAt(token: string, companyId: string, rate: number | null = 50): Promise<string> {
+  return (await rest(token, 'jobs', { company_id: companyId, name: 'Kitchen', hourly_rate: rate }))[0].id;
+}
+
+describe('unbilled work', () => {
+  it('counts every punch past the 1,000 rows the API returns at once', async () => {
+    const o = await owner();
+    const a = await connect(o, 'look');
+    const job_id = await jobAt(o.token, o.companyId);
+    const first = Date.parse('2026-01-01T00:00:00Z');
+    const punches = Array.from({ length: 1200 }, (_, i) => ({
+      company_id: o.companyId,
+      job_id,
+      start_at: new Date(first + i * 2 * 3_600_000).toISOString(),
+      end_at: new Date(first + (i * 2 + 1) * 3_600_000).toISOString(),
+      status: 'clocked-out',
+    }));
+    for (let i = 0; i < punches.length; i += 400) await rest(o.token, 'punches', punches.slice(i, i + 400));
+
+    const jobs = await unbilledByJob(await deskCtx(o));
+    expect(jobs).toEqual([expect.objectContaining({ job_id, hours: 1200, amount: 60_000 })]);
+    expect((await a.call('get_money_summary')).unbilled.total).toBe(60_000);
+  });
+});
+
+describe('an invoice draft', () => {
+  it('bills the job’s finished time and expenses', async () => {
+    const o = await owner();
+    const job_id = await jobAt(o.token, o.companyId);
+    const [p] = await rest(o.token, 'punches', { company_id: o.companyId, job_id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-10T23:30:00Z', status: 'clocked-out' });
+    await rest(o.token, 'expenses', { company_id: o.companyId, job_id, amount: 84, merchant: 'Lumber yard', spent_at: '2026-12-10T18:00:00Z' });
+
+    const draft = await createInvoiceDraft(await deskCtx(o), { jobId: job_id });
+    expect(draft.skippedOpen).toBe(0);
+    const [doc] = await rest(o.token, `invoices?id=eq.${draft.id}&select=status,total,lines:invoice_lines(type,amount)`);
+    expect(doc).toMatchObject({ status: 'draft', total: 459 });
+    expect(doc.lines).toHaveLength(2);
+    expect((await rest(o.token, `punches?id=eq.${p.id}`))[0].billing_status).toBe('billed');
+  });
+});
+
+describe('change requests', () => {
+  it('groups what one request did, and undoes it as one', async () => {
+    const o = await owner();
+    const a = await connect(o, 'paperwork', 'Night Desk');
+    const job_id = await jobAt(o.token, o.companyId);
+    const ctx = await deskCtx(o);
+    await a.call('record_time', {
+      entries: [
+        { job_id, start: '2026-12-10T08:00', end: '2026-12-10T12:00', breaks: [{ start: '2026-12-10T10:00', end: '2026-12-10T10:15' }] },
+        { job_id, start: '2026-12-11T08:00', end: '2026-12-11T12:00' },
+      ],
+    });
+
+    const span = { from: new Date(Date.now() - 3_600_000), to: new Date(Date.now() + 3_600_000), agentsOnly: true };
+    const [request, ...rest_] = await changeRequests(ctx, span);
+    expect(rest_).toEqual([]);
+    expect(request).toMatchObject({ by: 'Night Desk', undone: false });
+    expect(request!.changes.map((c) => c.table).sort()).toEqual(['breaks', 'punches', 'punches']);
+    expect(request!.changes.find((c) => c.table === 'breaks')!.fields.start_at).toEqual({ from: null, to: expect.any(String) });
+    const everyone = await changeRequests(ctx, { ...span, agentsOnly: false });
+    expect(everyone.find((r) => r.changes[0]!.recordId === job_id)).toMatchObject({ by: 'The app', changes: [{ table: 'jobs', label: 'Kitchen' }] });
+
+    await undo(ctx, request!.undoId);
+    expect((await changeRequests(ctx, span))[0]).toMatchObject({ request: request!.request, undone: true });
+    expect(await rest(o.token, `punches?company_id=eq.${o.companyId}`)).toEqual([]);
+  });
+
+  it('shows an edit as the fields that changed, from and to', async () => {
+    const o = await owner();
+    const a = await connect(o, 'paperwork');
+    const [customer] = await rest(o.token, 'customers', { company_id: o.companyId, name: 'Hendersen' });
+    await a.call('update_customer', { id: customer.id, name: 'Henderson' });
+    const [request] = await changeRequests(await deskCtx(o), { from: new Date(Date.now() - 3_600_000), to: new Date(Date.now() + 3_600_000), agentsOnly: true });
+    expect(request!.changes).toEqual([
+      expect.objectContaining({ table: 'customers', action: 'update', recordId: customer.id, label: 'Henderson', fields: { name: { from: 'Hendersen', to: 'Henderson' } } }),
+    ]);
+  });
+});

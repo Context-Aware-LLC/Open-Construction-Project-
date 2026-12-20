@@ -3,7 +3,7 @@ import { z } from 'npm:zod@^4.3.6';
 import { carryFor, deriveSegments, openTaskIdsOf, totalsByTask } from '../../../../packages/domain/src/index.ts';
 import { apply, id, like, local, money, must, page, paged, range, today, ToolError, type Row } from '../context.ts';
 import { tool } from '../tool.ts';
-import { asPunch, hoursOf, PUNCH_COLUMNS, unbilledByJob } from '../work.ts';
+import { asPunch, hoursOf, PUNCH_COLUMNS, unbilledByJob } from '../../../../packages/client/src/index.ts';
 
 const customerFields = {
   name: z.string().min(1).max(200),

@@ -3,7 +3,7 @@ import { z } from 'npm:zod@^4.3.6';
 import { addDays } from '../../../../packages/domain/src/index.ts';
 import { apply, date, id, local, must, today, ToolError, type Ctx, type Row } from '../context.ts';
 import { tool } from '../tool.ts';
-import { hoursOf, PUNCH_COLUMNS } from '../work.ts';
+import { hoursOf, PUNCH_COLUMNS } from '../../../../packages/client/src/index.ts';
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 

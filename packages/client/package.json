@@ -1,0 +1,11 @@
+{
+  "name": "@open-construction/client",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Reading, pricing and changing the records through any Supabase client. Shared by the MCP function and the web desk, so both show the same hours and money.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

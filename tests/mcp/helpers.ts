@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { createClient } from '@supabase/supabase-js';
+import type { Ctx } from '../../packages/client/src/index.ts';
 
 // The local stack, or a throwaway hosted project when SUPABASE_URL,
 // SUPABASE_PUBLISHABLE_KEY and SUPABASE_SERVICE_KEY are set. Never a server
@@ -61,6 +63,18 @@ export async function owner(company = 'Test Co'): Promise<Owner> {
   );
   const companyId = await rest(session.access_token, 'rpc/create_company', { p_name: company, p_currency: 'USD', p_time_zone: 'America/Los_Angeles' });
   return { email, token: session.access_token, userId: created.id, companyId };
+}
+
+// The owner's own session, as the web desk holds it: what packages/client reads
+// and writes through.
+export async function deskCtx(o: Owner, now = new Date()): Promise<Ctx> {
+  const db = createClient(API, publishable, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${o.token}` } },
+  });
+  const { data, error } = await db.rpc('agent_context');
+  if (error) throw new Error(error.message);
+  return { db, company: data.companies.find((c: { company_id: string }) => c.company_id === o.companyId), userId: data.user_id, now };
 }
 
 // A PostgREST call with someone's token; throws on refusal.

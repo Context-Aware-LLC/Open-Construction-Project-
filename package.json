@@ -11,13 +11,14 @@
     "test": "vitest run packages",
     "test:db": "vitest run --config tests/db/vitest.config.ts",
     "test:mcp": "vitest run --config tests/mcp/vitest.config.ts",
-    "typecheck": "tsc -p packages/domain && tsc -p packages/domain/test && tsc -p packages/export && tsc -p tests/db && tsc -p tests/mcp",
+    "typecheck": "tsc -p packages/domain && tsc -p packages/domain/test && tsc -p packages/client && tsc -p packages/export && tsc -p tests/db && tsc -p tests/mcp",
     "web": "node apps/web/serve.mjs",
     "db:start": "supabase start -x studio,imgproxy,vector,logflare,supavisor,postgres-meta",
     "db:reset": "supabase db reset",
     "install:local": "node installer/install.mjs --target local"
   },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
     "@types/qrcode": "^1.5.6",

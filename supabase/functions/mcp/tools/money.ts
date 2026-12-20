@@ -1,10 +1,10 @@
 // Expenses, invoices and work reports: what is owed, drafting documents from
 // unbilled work, issuing them, payments and voiding.
 import { z } from 'npm:zod@^4.3.6';
-import { documentTotals, expenseLine, formatInvoiceNumber, punchLine, totalHours, type BillingLine } from '../../../../packages/domain/src/index.ts';
-import { apply, date, dayAfter, dayStart, id, local, money, moneyText, must, page, paged, range, time, today, ToolError, when, type Ctx, type Op, type Row } from '../context.ts';
+import { formatInvoiceNumber, type BillingLine } from '../../../../packages/domain/src/index.ts';
+import { billableLines, companyTax, createInvoiceDraft, customLineRow, DOC_TABLES, lineRow, totalsFor, unbilledByJob, type Kind } from '../../../../packages/client/src/index.ts';
+import { all, apply, date, dayAfter, dayStart, id, local, money, moneyText, must, page, paged, range, time, today, ToolError, when, type Ctx, type Op, type Row } from '../context.ts';
 import { tool } from '../tool.ts';
-import { asPunch, jobsWithRates, PUNCH_COLUMNS, unbilledByJob } from '../work.ts';
 
 // ---------------------------------------------------------------------------
 // Expenses
@@ -33,13 +33,7 @@ const expenseFields = {
 // ---------------------------------------------------------------------------
 // Documents
 
-type Kind = 'invoice' | 'report';
 const kind = z.enum(['invoice', 'report']).describe('invoice (one job, numbered) or report (work across jobs over a period).');
-const T = {
-  invoice: { table: 'invoices', lines: 'invoice_lines', fk: 'invoice_id', issued: 'sent' },
-  report: { table: 'work_reports', lines: 'work_report_lines', fk: 'report_id', issued: 'issued' },
-} as const;
-
 const customLine = z.object({
   description: z.string().min(1).max(500),
   amount: z.number().describe('Negative for a discount.'),
@@ -47,13 +41,8 @@ const customLine = z.object({
   date: date('Service date').optional(),
 });
 
-async function companyTax(ctx: Ctx): Promise<{ tax_label: string | null; tax_rate: number | null }> {
-  const c = await must<Row>(ctx.db.from('companies').select('tax_label, tax_rate').eq('id', ctx.company.company_id).single());
-  return { tax_label: c.tax_label, tax_rate: c.tax_rate == null ? null : Number(c.tax_rate) };
-}
-
 async function loadDocument(ctx: Ctx, k: Kind, docId: string) {
-  const t = T[k];
+  const t = DOC_TABLES[k];
   const doc = await must<Row | null>(
     ctx.db.from(t.table).select(k === 'invoice' ? '*, job:jobs(id, name, address, customer:customers(id, name, email, phone, address))' : '*').eq('id', docId).maybeSingle()
   );
@@ -98,78 +87,8 @@ async function documentOut(ctx: Ctx, k: Kind, docId: string) {
   };
 }
 
-// Billing lines for chosen or matching unbilled items on the given jobs.
-async function billableLines(
-  ctx: Ctx,
-  opts: { jobIds: string[]; from?: string; to?: string; timeIds?: string[]; expenseIds?: string[]; time: boolean; expenses: boolean }
-): Promise<{ lines: (BillingLine & { job_id: string })[]; skippedOpen: number }> {
-  const lines: (BillingLine & { job_id: string })[] = [];
-  let skippedOpen = 0;
-  const priced = await jobsWithRates(ctx, opts.jobIds);
-  if (opts.time || opts.timeIds?.length) {
-    let q = ctx.db.from('punches').select(PUNCH_COLUMNS).eq('company_id', ctx.company.company_id).eq('billing_status', 'unbilled').order('start_at');
-    if (opts.timeIds?.length) q = q.in('id', opts.timeIds);
-    else {
-      q = q.in('job_id', opts.jobIds);
-      if (opts.from) q = q.gte('start_at', dayStart(ctx, opts.from).toISOString());
-      if (opts.to) q = q.lt('start_at', dayStart(ctx, dayAfter(opts.to)).toISOString());
-    }
-    for (const p of await must<Row[]>(q)) {
-      if (!p.end_at) {
-        skippedOpen++;
-        continue;
-      }
-      const rate = priced.get(p.job_id)?.rate;
-      if (rate == null) {
-        throw new ToolError('no_rate', `No hourly rate for ${priced.get(p.job_id)?.job.name ?? 'this job'}.`, 'Set one with update_job, update_customer, or in the business settings.');
-      }
-      lines.push({ ...punchLine({ ...asPunch(p), id: p.id, notes: p.notes }, rate, ctx.company.currency), job_id: p.job_id });
-    }
-  }
-  if (opts.expenses || opts.expenseIds?.length) {
-    let q = ctx.db.from('expenses').select('*').eq('company_id', ctx.company.company_id).eq('billing_status', 'unbilled').order('spent_at');
-    if (opts.expenseIds?.length) q = q.in('id', opts.expenseIds);
-    else {
-      q = q.in('job_id', opts.jobIds);
-      if (opts.from) q = q.gte('spent_at', dayStart(ctx, opts.from).toISOString());
-      if (opts.to) q = q.lt('spent_at', dayStart(ctx, dayAfter(opts.to)).toISOString());
-    }
-    for (const e of await must<Row[]>(q)) {
-      lines.push({
-        ...expenseLine({ id: e.id, amount: Number(e.amount), date: e.spent_at, description: e.description, merchant: e.merchant }, ctx.company.currency),
-        job_id: e.job_id,
-      });
-    }
-  }
-  return { lines, skippedOpen };
-}
-
-function lineRow(l: BillingLine & { job_id?: string }, position: number, k: Kind, docId: string, ctx: Ctx): Row {
-  return {
-    [T[k].fk]: docId,
-    position,
-    type: l.type,
-    punch_id: l.punchId ?? null,
-    expense_id: l.expenseId ?? null,
-    description: l.description,
-    service_date: l.serviceDate ? l.serviceDate.toISOString() : null,
-    amount: money(ctx, l.amount),
-    hours: l.hours ?? null,
-    ...(k === 'report' ? { job_id: l.job_id } : {}),
-  };
-}
-
-function custom(ctx: Ctx, c: z.infer<typeof customLine>, jobId?: string): BillingLine & { job_id?: string } {
-  return { type: 'custom', description: c.description, amount: money(ctx, c.amount), hours: c.hours ?? null, serviceDate: c.date ? dayStart(ctx, c.date) : null, job_id: jobId };
-}
-
-function totalsFor(ctx: Ctx, k: Kind, lines: { amount: number; hours?: number | null }[], taxRate: number | null): Row {
-  const t = documentTotals(lines, taxRate, ctx.company.currency);
-  return { subtotal: t.subtotal, tax_amount: t.taxAmount, total: t.total, ...(k === 'report' ? { total_hours: totalHours(lines) } : {}) };
-}
-
 async function setStatus(ctx: Ctx, k: Kind, docId: string, status: string) {
-  await apply(ctx, [{ op: 'update', table: T[k].table, id: docId, set: { status } }]);
+  await apply(ctx, [{ op: 'update', table: DOC_TABLES[k].table, id: docId, set: { status } }]);
   return documentOut(ctx, k, docId);
 }
 
@@ -252,11 +171,13 @@ export const moneyTools = [
     async run(_args, ctx) {
       const since = new Date(ctx.now.getTime() - 30 * 86_400_000).toISOString();
       const inv = 'id, number, status, total, due_date, issued_at, paid_at, job:jobs(id, name, customer:customers(id, name))';
+      const of = (table: string, columns: string, status: string) =>
+        ctx.db.from(table).select(columns).eq('company_id', ctx.company.company_id).eq('status', status);
       const [openInv, openRep, paidInv, paidRep, unbilled] = await Promise.all([
-        must<Row[]>(ctx.db.from('invoices').select(inv).eq('company_id', ctx.company.company_id).eq('status', 'sent').order('due_date', { nullsFirst: false })),
-        must<Row[]>(ctx.db.from('work_reports').select('*').eq('company_id', ctx.company.company_id).eq('status', 'issued').order('issued_at')),
-        must<Row[]>(ctx.db.from('invoices').select('total').eq('company_id', ctx.company.company_id).eq('status', 'paid').gte('paid_at', since)),
-        must<Row[]>(ctx.db.from('work_reports').select('total').eq('company_id', ctx.company.company_id).eq('status', 'paid').gte('paid_at', since)),
+        all((from, to) => of('invoices', inv, 'sent').order('due_date', { nullsFirst: false }).order('id').range(from, to)),
+        all((from, to) => of('work_reports', '*', 'issued').order('issued_at').order('id').range(from, to)),
+        all((from, to) => of('invoices', 'id, total', 'paid').gte('paid_at', since).order('id').range(from, to)),
+        all((from, to) => of('work_reports', 'id, total', 'paid').gte('paid_at', since).order('id').range(from, to)),
         unbilledByJob(ctx),
       ]);
       const day = today(ctx);
@@ -291,7 +212,7 @@ export const moneyTools = [
     async run(args, ctx) {
       const r = range(args);
       const k = args.kind;
-      const status = args.status === 'issued' ? T[k].issued : args.status;
+      const status = args.status === 'issued' ? DOC_TABLES[k].issued : args.status;
       let q =
         k === 'invoice'
           ? ctx.db.from('invoices').select(`*, job:jobs${args.customer_id ? '!inner' : ''}(id, name, customer_id, customer:customers(id, name))`)
@@ -337,29 +258,19 @@ export const moneyTools = [
       show_payment_methods: z.boolean().optional(),
     },
     async run(args, ctx) {
-      const explicit = !!(args.time_entry_ids?.length || args.expense_ids?.length);
-      const { lines, skippedOpen } = await billableLines(ctx, {
-        jobIds: [args.job_id],
+      const draft = await createInvoiceDraft(ctx, {
+        jobId: args.job_id,
         from: args.from,
         to: args.to,
+        includeTime: args.include_time,
+        includeExpenses: args.include_expenses,
         timeIds: args.time_entry_ids,
         expenseIds: args.expense_ids,
-        time: !explicit && args.include_time !== false,
-        expenses: !explicit && args.include_expenses !== false,
+        extraLines: args.extra_lines,
+        notes: args.notes,
+        showPaymentMethods: args.show_payment_methods,
       });
-      const all = [...lines, ...(args.extra_lines ?? []).map((c) => custom(ctx, c))];
-      if (all.length === 0) throw new ToolError('nothing_to_bill', 'No unbilled work matches.', skippedOpen ? 'The clock is still running on this job; clock out first.' : undefined);
-      const tax = await companyTax(ctx);
-      const docId = crypto.randomUUID();
-      await apply(ctx, [
-        {
-          op: 'insert',
-          table: 'invoices',
-          rows: [{ id: docId, job_id: args.job_id, ...tax, ...totalsFor(ctx, 'invoice', all, tax.tax_rate), notes: args.notes, show_payment_methods: args.show_payment_methods ?? false }],
-        },
-        { op: 'insert', table: 'invoice_lines', rows: all.map((l, i) => lineRow(l, i, 'invoice', docId, ctx)) },
-      ]);
-      return { ...(await documentOut(ctx, 'invoice', docId)), running_time_left_out: skippedOpen };
+      return { ...(await documentOut(ctx, 'invoice', draft.id)), running_time_left_out: draft.skippedOpen };
     },
   }),
 
@@ -386,7 +297,7 @@ export const moneyTools = [
       }
       if (!jobIds.length) throw new ToolError('invalid', 'Name a customer_id or job_ids.');
       const { lines, skippedOpen } = await billableLines(ctx, { jobIds, from: args.from, to: args.to, time: true, expenses: args.include_expenses !== false });
-      const all = [...lines, ...(args.extra_lines ?? []).map((c) => custom(ctx, c, c.job_id))];
+      const all = [...lines, ...(args.extra_lines ?? []).map((c) => customLineRow(ctx, c, c.job_id))];
       if (all.length === 0) throw new ToolError('nothing_to_bill', 'No unbilled work in that period.');
       const tax = await companyTax(ctx);
       const docId = crypto.randomUUID();
@@ -440,7 +351,7 @@ export const moneyTools = [
         : [];
       for (const c of args.add_lines ?? []) {
         if (k === 'report' && !c.job_id) throw new ToolError('invalid', 'A report line needs the job_id it belongs to.');
-        added.push(custom(ctx, c, c.job_id) as BillingLine & { job_id: string });
+        added.push(customLineRow(ctx, c, c.job_id) as BillingLine & { job_id: string });
       }
       const all = [...kept.map((l) => ({ amount: Number(l.amount), hours: l.hours == null ? null : Number(l.hours) })), ...added];
       const tax = { tax_rate: doc.tax_rate == null ? null : Number(doc.tax_rate) };
@@ -450,9 +361,9 @@ export const moneyTools = [
       if (k === 'invoice' && args.due_date !== undefined) set.due_date = args.due_date;
       if (k === 'invoice' && args.show_payment_methods !== undefined) set.show_payment_methods = args.show_payment_methods;
       const ops: Op[] = [];
-      if (removed.size) ops.push({ op: 'delete', table: T[k].lines, ids: [...removed] });
-      if (added.length) ops.push({ op: 'insert', table: T[k].lines, rows: added.map((l, i) => lineRow(l, start + i, k, args.id, ctx)) });
-      ops.push({ op: 'update', table: T[k].table, id: args.id, set });
+      if (removed.size) ops.push({ op: 'delete', table: DOC_TABLES[k].lines, ids: [...removed] });
+      if (added.length) ops.push({ op: 'insert', table: DOC_TABLES[k].lines, rows: added.map((l, i) => lineRow(l, start + i, k, args.id, ctx)) });
+      ops.push({ op: 'update', table: DOC_TABLES[k].table, id: args.id, set });
       await apply(ctx, ops);
       return documentOut(ctx, k, args.id);
     },
@@ -467,7 +378,7 @@ export const moneyTools = [
       'Finalise a draft: an invoice gets its number and due date, and its work is marked billed and locked against edits. Get the owner’s go-ahead first. Then deliver it with the owner’s own email or messaging (get_document has the contents).',
     input: { kind, id: id('draft') },
     async run(args, ctx) {
-      return setStatus(ctx, args.kind, args.id, T[args.kind].issued);
+      return setStatus(ctx, args.kind, args.id, DOC_TABLES[args.kind].issued);
     },
   }),
 
@@ -479,7 +390,7 @@ export const moneyTools = [
     description: 'Mark an issued invoice or report paid (paid: true), or put a paid one back to unpaid (paid: false) when that was a mistake.',
     input: { kind, id: id('invoice or report'), paid: z.boolean() },
     async run(args, ctx) {
-      return setStatus(ctx, args.kind, args.id, args.paid ? 'paid' : T[args.kind].issued);
+      return setStatus(ctx, args.kind, args.id, args.paid ? 'paid' : DOC_TABLES[args.kind].issued);
     },
   }),
 

@@ -4,7 +4,7 @@ import { z } from 'npm:zod@^4.3.6';
 import { MAX_BREAKS } from '../../../../packages/domain/src/index.ts';
 import { apply, date, dayAfter, dayStart, id, local, must, page, paged, range, time, today, ToolError, when, type Ctx, type Op, type Row } from '../context.ts';
 import { tool } from '../tool.ts';
-import { hoursOf, PUNCH_COLUMNS } from '../work.ts';
+import { hoursOf, PUNCH_COLUMNS } from '../../../../packages/client/src/index.ts';
 
 function punchOut(ctx: Ctx, p: Row) {
   return {

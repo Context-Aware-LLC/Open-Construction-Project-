@@ -132,9 +132,9 @@ describe('jobs', () => {
     autoClockOut: true,
     documentLanguage: null,
     tasks: [
-      { id: 't1', text: 'Demo', done: false, categoryId: null, hours: 1 },
-      { id: 't2', text: 'Paint', done: false, categoryId: null, hours: 0 },
-      { id: 't3', text: 'Trim', done: true, categoryId: 'k1', hours: 2 },
+      { id: 't1', text: 'Demo', done: false, categoryId: null, position: 0, hours: 1 },
+      { id: 't2', text: 'Paint', done: false, categoryId: null, position: 1, hours: 0 },
+      { id: 't3', text: 'Trim', done: true, categoryId: 'k1', position: 2, hours: 2 },
     ],
     totalHours: 3,
     punches: [],
@@ -208,6 +208,22 @@ describe('jobs', () => {
         { op: 'update', table: 'job_tasks', id: 't1', set: { text: 'Demolition' } },
         { op: 'update', table: 'job_tasks', id: 't2', set: { done: true } },
       ]);
+    });
+
+    it('renumbers a gapped list to 0..n so a new task is last', () => {
+      const j = job({
+        tasks: [
+          { id: 't1', text: 'A', done: false, categoryId: null, position: 0, hours: 0 },
+          { id: 't2', text: 'B', done: false, categoryId: null, position: 2, hours: 0 },
+          { id: 't3', text: 'C', done: false, categoryId: null, position: 5, hours: 0 },
+        ],
+      });
+      const ops = taskOps(j, [...same(j), { text: 'D', done: false, categoryId: null }]);
+      expect(ops.slice(0, 2)).toEqual([
+        { op: 'update', table: 'job_tasks', id: 't2', set: { position: 1 } },
+        { op: 'update', table: 'job_tasks', id: 't3', set: { position: 2 } },
+      ]);
+      expect((ops[2] as { rows: Record<string, unknown>[] }).rows[0]!.position).toBe(3);
     });
 
     it('refuses a task with no text', () => {

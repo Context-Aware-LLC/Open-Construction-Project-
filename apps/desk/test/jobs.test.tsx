@@ -43,8 +43,8 @@ const full = (over: Partial<JobView> = {}): JobView => ({
   autoClockOut: true,
   documentLanguage: null,
   tasks: [
-    { id: 't1', text: 'Demo', done: false, categoryId: null, hours: 1.5 },
-    { id: 't2', text: 'Paint', done: false, categoryId: null, hours: 0 },
+    { id: 't1', text: 'Demo', done: false, categoryId: null, position: 0, hours: 1.5 },
+    { id: 't2', text: 'Paint', done: false, categoryId: null, position: 1, hours: 0 },
   ],
   totalHours: 4.5,
   punches: [

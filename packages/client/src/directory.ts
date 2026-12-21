@@ -210,6 +210,8 @@ export interface TaskView {
   text: string;
   done: boolean;
   categoryId: string | null;
+  // As stored: may have gaps. taskOps renumbers.
+  position: number;
   hours: number;
 }
 
@@ -310,7 +312,7 @@ export async function jobView(ctx: Ctx, id: string): Promise<JobView> {
     autoClockIn: !!j.auto_clock_in,
     autoClockOut: !!j.auto_clock_out,
     documentLanguage: j.document_language ?? null,
-    tasks: tasks.map((t) => ({ id: t.id, text: t.text, done: t.done, categoryId: t.category_id ?? null, hours: hours.get(t.id) ?? 0 })),
+    tasks: tasks.map((t) => ({ id: t.id, text: t.text, done: t.done, categoryId: t.category_id ?? null, position: t.position, hours: hours.get(t.id) ?? 0 })),
     totalHours: round2(punches.reduce((s, p) => s + hoursOf(p), 0)),
     punches: punches.map((p) => punchView(ctx, p, workerOf)).reverse(),
     expenses: expenses.map(expenseView),
@@ -400,7 +402,7 @@ export function taskOps(j: JobView, tasks: { id?: string; text: string; done: bo
     if (text !== old.text) set.text = text;
     if (t.done !== old.done) set.done = t.done;
     if (t.categoryId !== old.categoryId) set.category_id = t.categoryId;
-    if (position !== j.tasks.findIndex((o) => o.id === old.id)) set.position = position;
+    if (position !== old.position) set.position = position;
     if (Object.keys(set).length) updates.push({ op: 'update', table: 'job_tasks', id: old.id, set });
   });
   return [

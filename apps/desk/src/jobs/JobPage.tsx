@@ -33,7 +33,6 @@ export function JobPage({ id }: { id: string }) {
       </Page>
     );
   }
-  const tz = ctx().company.time_zone;
   const archived = j.status === 'archived';
   const kept = remove.error instanceof Refusal && (remove.error.code === 'in_use' || remove.error.code === 'billing_locked');
   const tasksKey = JSON.stringify(j.tasks.map((t) => [t.id, t.text, t.done, t.categoryId]));
@@ -81,7 +80,7 @@ export function JobPage({ id }: { id: string }) {
 
       <section className="block" aria-label="Tasks">
         <h2>Tasks</h2>
-        <Tasks key={tasksKey} job={j} canChange={canChange} />
+        <Tasks key={tasksKey} job={j} canChange={canChange && !j.system} />
       </section>
 
       <section className="block" aria-label="Time">

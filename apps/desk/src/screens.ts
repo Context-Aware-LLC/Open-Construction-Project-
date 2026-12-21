@@ -12,6 +12,7 @@ import { DocumentsPage } from './billing/DocumentsPage.tsx';
 import { JobPage } from './jobs/JobPage.tsx';
 import { JobsPage } from './jobs/JobsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
+import { SettingsPage } from './settings/SettingsPage.tsx';
 
 export interface Screen {
   key: string;
@@ -31,4 +32,5 @@ export const SCREENS: Screen[] = [
   { key: 'documents', label: 'Invoices and reports', also: ['invoice', 'report'], component: () => createElement(DocumentsPage) },
   { key: 'activity', label: 'Activity', component: () => createElement(ActivityPage) },
   { key: 'agents', label: 'Agents', show: 'money', component: () => createElement(AgentsPage) },
+  { key: 'settings', label: 'Settings', show: 'money', component: () => createElement(SettingsPage) },
 ];

@@ -2,6 +2,14 @@
 // checked against what the agent is told.
 import { describe, expect, it } from 'vitest';
 import {
+  appearanceForm,
+  appearanceValue,
+  businessForm,
+  businessPatch,
+  loadLook,
+  loadSettings,
+  saveAppearance,
+  saveBusiness,
   archiveOps,
   jobList,
   jobView,
@@ -604,5 +612,79 @@ describe('connected agents', () => {
     expect((await a.call('get_business')).name).toBe('Second');
     const grants = await fetch(`${API}/auth/v1/user/oauth/grants`, { headers: { apikey: publishable, Authorization: `Bearer ${o.token}` } });
     expect(JSON.stringify(await grants.json())).toContain(a.clientId);
+  });
+});
+
+describe('settings', () => {
+  const put = (token: string, companyId: string, values: Record<string, unknown>) => rest(token, 'rpc/put_settings', { p_company: companyId, p_values: values });
+
+  it('a saved business shows up in get_business', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const a = await connect(o, 'look');
+    const { business } = await loadSettings(ctx);
+    const form = { ...businessForm(business), taxLabel: 'Sales tax', taxRate: '8.25', termsDays: '15', paymentMethods: ['Check', 'Zelle'], defaultRate: '72.50', phone: '555-0100' };
+    const patch = businessPatch(business, form, ctx.company);
+    expect(patch).toEqual({ tax_label: 'Sales tax', tax_rate: 8.25, payment_terms_days: 15, payment_methods: ['Check', 'Zelle'], default_hourly_rate: 72.5, phone: '555-0100' });
+    await saveBusiness(ctx, patch);
+    expect(await a.call('get_business')).toMatchObject({ tax: { label: 'Sales tax', rate_percent: 8.25 }, payment_terms_days: 15, payment_methods: ['Check', 'Zelle'], default_hourly_rate: 72.5, phone: '555-0100' });
+    // What was saved reads back as an unchanged form.
+    const again = (await loadSettings(ctx)).business;
+    expect(businessPatch(again, businessForm(again), ctx.company)).toEqual({});
+  });
+
+  it('an empty patch writes nothing', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const before = (await loadSettings(ctx)).business.updated_at;
+    await saveBusiness(ctx, {});
+    expect((await loadSettings(ctx)).business.updated_at).toBe(before);
+  });
+
+  it('the database refuses a value the form let through, and says why', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    await expect(saveBusiness(ctx, { tax_rate: 150 })).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('tax_rate') });
+  });
+
+  it('a saved look is what the next document prints with', async () => {
+    const o = await owner();
+    const job_id = await jobAt(o.token, o.companyId);
+    await rest(o.token, 'punches', { company_id: o.companyId, job_id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-11T02:30:00Z', status: 'clocked-out' });
+    const ctx = await deskCtx(o, new Date('2026-12-20T12:00:00Z'));
+    const draft = await createInvoiceDraft(ctx, { jobId: job_id });
+    expect((await loadLook(ctx, 'invoice', { job_id }, [])).accent).toBe('#26211c');
+
+    const { values } = await loadSettings(ctx);
+    await saveAppearance(ctx, appearanceValue(values, { ...appearanceForm(values), accentColor: '#AA3300', documentTitle: 'Estimate', fontFamily: 'serif' }));
+    const look = await loadLook(ctx, 'invoice', { job_id }, []);
+    expect(look).toMatchObject({ accent: '#aa3300', title: 'Estimate', font: 'serif' });
+    const pdf = await documentPdf(ctx, 'invoice', draft.id);
+    expect(pdf.blob.type).toBe('application/pdf');
+    expect(appearanceForm((await loadSettings(ctx)).values)).toMatchObject({ accentColor: '#aa3300', documentTitle: 'Estimate' });
+  });
+
+  it('keeps what the phone wrote: other branding keys, company extras and employee settings', async () => {
+    const o = await owner();
+    await put(o.token, o.companyId, { branding: { accentColor: '#112233', phoneOnly: { keep: [1, 2] } }, company: { city: 'Portland', invoiceFields: ['address'] }, [`employee/${o.userId}`]: { firstName: 'Sam' }, other: 7 });
+    const ctx = await deskCtx(o);
+    const before = (await loadSettings(ctx)).values;
+    await saveAppearance(ctx, appearanceValue(before, { ...appearanceForm(before), accentColor: '#445566' }));
+    await saveBusiness(ctx, businessPatch((await loadSettings(ctx)).business, { ...businessForm((await loadSettings(ctx)).business), phone: '555-0111' }, ctx.company));
+    const after = (await loadSettings(ctx)).values;
+    expect(after.branding).toMatchObject({ accentColor: '#445566', phoneOnly: { keep: [1, 2] } });
+    expect({ ...after, branding: null }).toEqual({ ...before, branding: null });
+  });
+
+  it('an agent at paperwork can’t write settings or company details', async () => {
+    const o = await owner();
+    const a = await connect(o, 'paperwork');
+    await expect(put(a.token, o.companyId, { branding: { accentColor: '#000000' } })).rejects.toThrow(/row-level security|permission_level/);
+    const ctx = await deskCtx(o);
+    expect((await loadSettings(ctx)).values.branding).toBeUndefined();
+    // The same refusal reaches the desk if it ever lets one through: no row changes.
+    const asAgent = { ...ctx, db: (await deskCtx({ ...o, token: a.token })).db };
+    await expect(saveBusiness(asAgent, { phone: '555-0000' })).rejects.toMatchObject({ code: 'permission_level' });
+    expect((await loadSettings(ctx)).business.phone).toBeNull();
   });
 });

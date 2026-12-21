@@ -87,6 +87,9 @@ function branding(raw: Row) {
   };
 }
 
+// What the reader above makes of the stored `branding` value.
+export type Branding = ReturnType<typeof branding>;
+
 // 5550142000 -> 555—014—2000, as the phone prints it; anything else as typed.
 function phoneText(phone: unknown): string {
   const digits = text(phone).replace(/\D/g, '');

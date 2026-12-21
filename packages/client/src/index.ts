@@ -10,3 +10,4 @@ export * from './documents.ts';
 export * from './print.ts';
 export * from './directory.ts';
 export * from './ledger.ts';
+export * from './settings.ts';

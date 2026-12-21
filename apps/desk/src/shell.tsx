@@ -1,8 +1,8 @@
 // The frame around every screen: which server, the menu, the business.
 import { useEffect, useState, type ReactNode } from 'react';
+import type { Level } from '@open-construction/client';
 import { DocumentPage } from './billing/DocumentPage.tsx';
-import { DocumentsPage } from './billing/DocumentsPage.tsx';
-import { ReviewPage } from './review/ReviewPage.tsx';
+import { SCREENS } from './screens.ts';
 import { agentsPage, findServer, parseHash, screenHash, type ServerRef } from './server.ts';
 import { SessionProvider, useSession } from './session.tsx';
 
@@ -40,21 +40,41 @@ export function App() {
   return (
     <SessionProvider key={`${server.url} ${server.key}`} server={server}>
       <Shell server={server} screen={screen}>
-        {screen === 'documents' ? (
-          <DocumentsPage />
-        ) : (screen === 'invoice' || screen === 'report') && id ? (
-          // A record's page starts over when another is opened.
-          <DocumentPage key={`${screen} ${id}`} kind={screen} id={id} />
-        ) : (
-          <ReviewPage />
-        )}
+        <Body screen={screen} id={id} />
       </Shell>
     </SessionProvider>
   );
 }
 
+const RANK: Record<Level, number> = { look: 0, paperwork: 1, money: 2 };
+
+function Body({ screen, id }: { screen: string; id?: string }) {
+  if ((screen === 'invoice' || screen === 'report') && id) {
+    // A record's page starts over when another is opened.
+    return <DocumentPage key={`${screen} ${id}`} kind={screen} id={id} />;
+  }
+  const entry = SCREENS.find((s) => s.key === screen) ?? SCREENS[0]!;
+  return <>{entry.component({ id })}</>;
+}
+
+// Open on a wide window; a closed menu behind a summary on a narrow one.
+const WIDE = '(min-width: 801px)';
+function useWide(): boolean {
+  const query = () => (typeof matchMedia === 'function' ? matchMedia(WIDE) : null);
+  const [wide, setWide] = useState(() => query()?.matches ?? true);
+  useEffect(() => {
+    const q = query();
+    if (!q) return;
+    const changed = () => setWide(q.matches);
+    q.addEventListener('change', changed);
+    return () => q.removeEventListener('change', changed);
+  }, []);
+  return wide;
+}
+
 export function Shell({ server, screen, children }: { server: ServerRef; screen: string; children: ReactNode }) {
   const { companies, company, choose, signOut } = useSession();
+  const wide = useWide();
   return (
     <div className="shell">
       <header className="side">
@@ -69,15 +89,21 @@ export function Shell({ server, screen, children }: { server: ServerRef; screen:
         ) : (
           <p className="business">{company.name}</p>
         )}
-        <nav aria-label="Desk">
-          <a href={screenHash('review')} aria-current={screen === 'review' ? 'page' : undefined}>
-            Review
-          </a>
-          <a href={screenHash('documents')} aria-current={screen === 'documents' || screen === 'invoice' || screen === 'report' ? 'page' : undefined}>
-            Invoices and reports
-          </a>
-          <a href={agentsPage(server)}>Agents</a>
-        </nav>
+        <details className="menu" open={wide || undefined}>
+          <summary>Menu</summary>
+          <nav aria-label="Desk">
+            {SCREENS.filter((s) => RANK[company.level] >= RANK[s.show ?? 'look']).map((s) => (
+              <a
+                key={s.key}
+                href={screenHash(s.key)}
+                aria-current={screen === s.key || s.also?.includes(screen) ? 'page' : undefined}
+              >
+                {s.label}
+              </a>
+            ))}
+            <a href={agentsPage(server)}>Agents</a>
+          </nav>
+        </details>
         <button type="button" className="quiet" onClick={signOut}>
           Sign out
         </button>

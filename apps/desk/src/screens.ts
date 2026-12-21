@@ -1,0 +1,18 @@
+// The desk's screens, in menu order. Later tasks add their entries here.
+import { createElement, type ReactNode } from 'react';
+import type { Level } from '@open-construction/client';
+import { DocumentsPage } from './billing/DocumentsPage.tsx';
+import { ReviewPage } from './review/ReviewPage.tsx';
+
+export interface Screen {
+  key: string;
+  label: string;
+  show?: Level; // the lowest level that sees this entry
+  component: (p: { id?: string }) => ReactNode;
+  also?: string[]; // other hash screens that highlight this entry
+}
+
+export const SCREENS: Screen[] = [
+  { key: 'review', label: 'Review', component: () => createElement(ReviewPage) },
+  { key: 'documents', label: 'Invoices and reports', also: ['invoice', 'report'], component: () => createElement(DocumentsPage) },
+];

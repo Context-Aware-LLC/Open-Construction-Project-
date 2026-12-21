@@ -153,3 +153,31 @@ it('makes the folder name safe', () => {
   expect(bundleFolder('a/b:c*"d', '2026-12-20')).toBe('abcd-export-2026-12-20');
   expect(bundleFolder('///', '2026-12-20')).toBe('business-export-2026-12-20');
 });
+
+it('a cancelled run settling late leaves the new run alone', async () => {
+  const runs: { progress: (p: unknown) => void; resolve: () => void }[] = [];
+  db.exportBooks.mockImplementation(
+    (_c, _s, onProgress) =>
+      new Promise<void>((resolve) => {
+        runs.push({ progress: onProgress, resolve });
+        onProgress({ stage: 'reading', done: 1, total: 10 });
+      })
+  );
+  const user = userEvent.setup();
+  render(<ExportSection />);
+  await user.click(screen.getByRole('button', { name: 'Export' }));
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Export' }));
+  runs[1]!.progress({ stage: 'files', done: 2, total: 5 });
+  await screen.findByText('Downloading receipts and photos (2 of 5)');
+  runs[0]!.progress({ stage: 'finishing', done: 1, total: 1 });
+  runs[0]!.resolve();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.getByRole('status').textContent).toBe('Downloading receipts and photos (2 of 5)');
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(created.length).toBe(0);
+  runs[1]!.resolve();
+  const link = await screen.findByRole('link', { name: /Download/ });
+  expect(link.getAttribute('href')).toBe('blob:desk/1');
+  expect(document.activeElement).toBe(link);
+});

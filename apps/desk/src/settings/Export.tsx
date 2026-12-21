@@ -26,6 +26,7 @@ export function ExportSection() {
   const [error, setError] = useState<unknown>(null);
   const running = useRef<AbortController | null>(null);
   const url = useRef<string | null>(null);
+  const link = useRef<HTMLAnchorElement>(null);
 
   const drop = () => {
     if (url.current) URL.revokeObjectURL(url.current);
@@ -40,6 +41,11 @@ export function ExportSection() {
     []
   );
 
+  // The button that was pressed is gone by now; keep keyboard focus on the result.
+  useEffect(() => {
+    if (ready) link.current?.focus();
+  }, [ready]);
+
   const start = async () => {
     if (running.current) return;
     const abort = new AbortController();
@@ -47,21 +53,24 @@ export function ExportSection() {
     drop();
     setError(null);
     setProgress({ stage: 'reading', done: 0, total: 0 });
+    const mine = () => running.current === abort;
     try {
       const c = ctx();
       const folder = bundleFolder(c.company.name, today(c));
       const { sink, finish } = zipSink(folder);
-      await exportBooks(c, sink, setProgress, abort.signal);
-      if (abort.signal.aborted) return;
+      await exportBooks(c, sink, (p) => mine() && setProgress(p), abort.signal);
+      if (abort.signal.aborted || !mine()) return;
       const blob = await finish();
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || !mine()) return;
       url.current = URL.createObjectURL(blob);
       setReady({ url: url.current, name: `${folder}.zip` });
     } catch (e) {
-      if (!abort.signal.aborted) setError(e);
+      if (!abort.signal.aborted && mine()) setError(e);
     } finally {
-      if (running.current === abort) running.current = null;
-      setProgress(null);
+      if (mine()) {
+        running.current = null;
+        setProgress(null);
+      }
     }
   };
 
@@ -97,7 +106,7 @@ export function ExportSection() {
         )}
         {ready && (
           <p>
-            <a className="button primary" href={ready.url} download={ready.name}>
+            <a ref={link} className="button primary" href={ready.url} download={ready.name}>
               Download {ready.name}
             </a>
           </p>

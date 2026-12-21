@@ -4,6 +4,8 @@ import type { Level } from '@open-construction/client';
 import { CalendarPage } from './calendar/CalendarPage.tsx';
 import { CustomerPage } from './customers/CustomerPage.tsx';
 import { CustomersPage } from './customers/CustomersPage.tsx';
+import { ExpensesPage } from './ledger/ExpensesPage.tsx';
+import { TimePage } from './ledger/TimePage.tsx';
 import { DocumentsPage } from './billing/DocumentsPage.tsx';
 import { JobPage } from './jobs/JobPage.tsx';
 import { JobsPage } from './jobs/JobsPage.tsx';
@@ -22,5 +24,7 @@ export const SCREENS: Screen[] = [
   { key: 'calendar', label: 'Calendar', component: () => createElement(CalendarPage) },
   { key: 'customers', label: 'Customers', also: ['customer'], component: ({ id }) => (id ? createElement(CustomerPage, { key: id, id }) : createElement(CustomersPage)) },
   { key: 'jobs', label: 'Jobs', also: ['job'], component: ({ id }) => (id ? createElement(JobPage, { key: id, id }) : createElement(JobsPage)) },
+  { key: 'time', label: 'Time', component: () => createElement(TimePage) },
+  { key: 'expenses', label: 'Expenses', component: () => createElement(ExpensesPage) },
   { key: 'documents', label: 'Invoices and reports', also: ['invoice', 'report'], component: () => createElement(DocumentsPage) },
 ];

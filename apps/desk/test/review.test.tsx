@@ -50,7 +50,7 @@ const odd = (reasons: Extract<NeedsItem, { kind: 'punch' }>['reasons'], over: Pa
   attentionId: reasons.includes('auto_clock_out') ? 'a1' : null,
   canConfirm,
 });
-const expense: ExpenseView = { id: 'e1', jobId: 'j1', jobName: 'Kitchen', amount: 84, merchant: 'Lumber yard', description: null, spentAt: '2026-12-20T18:00:00Z', billing: 'unbilled', hasReceipt: false };
+const expense: ExpenseView = { id: 'e1', jobId: 'j1', jobName: 'Kitchen', amount: 84, merchant: 'Lumber yard', description: null, spentAt: '2026-12-20T18:00:00Z', billing: 'unbilled', hasReceipt: false, receiptPath: null };
 const billable = (over: Partial<Unbilled> = {}): Unbilled => ({ job_id: 'j1', job: 'Kitchen', customer: 'Henderson', hours: 14, labor: 910, expenses: 210, amount: 1120, rate: 65, open_punch: false, ...over });
 const request = (over: Partial<ChangeRequest> = {}): ChangeRequest => ({
   request: 7,

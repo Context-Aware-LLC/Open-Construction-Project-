@@ -23,6 +23,9 @@ import {
   documentPdf,
   documentView,
   editDraft,
+  expensesIn,
+  punchesIn,
+  receiptBlob,
   listDocuments,
   removeOps,
   needsYou,
@@ -32,7 +35,7 @@ import {
   undo,
   weekOf,
 } from '../../packages/client/src/index.ts';
-import { API, connect, deskCtx, owner, publishable, rest } from './helpers.ts';
+import { addMember, API, connect, deskCtx, owner, publishable, rest } from './helpers.ts';
 
 async function jobAt(token: string, companyId: string, rate: number | null = 50): Promise<string> {
   return (await rest(token, 'jobs', { company_id: companyId, name: 'Kitchen', hourly_rate: rate }))[0].id;
@@ -420,5 +423,105 @@ describe('jobs', () => {
     const blob = await photoBlob(ctx, photo!.path);
     expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([...bytes]);
     await expect(photoBlob(ctx, `${o.companyId}/jobs/${job_id}/missing.png`)).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('time and expenses', () => {
+  // The company is in Los Angeles: Dec 10 starts at 08:00Z and ends at 08:00Z on Dec 11.
+  it('counts a company day from its own midnight, and sums hours as get_time does', async () => {
+    const o = await owner();
+    const a = await connect(o, 'look');
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    const at = (start_at: string, end_at: string) => ({ company_id: o.companyId, job_id, start_at, end_at, status: 'clocked-out' });
+    await rest(o.token, 'punches', [
+      at('2026-12-10T07:30:00Z', '2026-12-10T07:50:00Z'), // 23:30 on Dec 9 local: before
+      at('2026-12-10T08:30:00Z', '2026-12-10T10:30:00Z'), // 00:30 on Dec 10 local: first in
+      at('2026-12-11T07:30:00Z', '2026-12-11T07:50:00Z'), // 23:30 on Dec 10 local: last in
+      at('2026-12-11T08:30:00Z', '2026-12-11T09:30:00Z'), // 00:30 on Dec 11 local: after
+    ]);
+    const mine = await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10' });
+    const theirs = await a.call('get_time', { from: '2026-12-10', to: '2026-12-10' });
+    expect(mine.punches.map((p) => p.startAt)).toEqual(['2026-12-10T08:30:00+00:00', '2026-12-11T07:30:00+00:00'].map((t) => expect.stringMatching(new RegExp(`^${t.slice(0, 16)}`))));
+    expect(mine.hours).toBe(theirs.total_hours);
+    expect(mine.hours).toBe(2.33);
+  });
+
+  it('returns every punch in range, past the 1,000 a page holds', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    const rows = Array.from({ length: 1200 }, (_, i) => ({
+      company_id: o.companyId,
+      job_id,
+      start_at: new Date(Date.UTC(2026, 11, 10, 16, 0) + i * 40_000).toISOString(),
+      end_at: new Date(Date.UTC(2026, 11, 10, 16, 0) + i * 40_000 + 20_000).toISOString(),
+      status: 'clocked-out',
+    }));
+    for (let i = 0; i < rows.length; i += 400) await rest(o.token, 'punches', rows.slice(i, i + 400));
+    const { punches } = await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10' });
+    expect(punches).toHaveLength(1200);
+    expect(new Set(punches.map((p) => p.id)).size).toBe(1200);
+    expect(punches.map((p) => p.startAt)).toEqual([...punches.map((p) => p.startAt)].sort());
+  });
+
+  it('filters by job and billing, and flags odd punches', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    const other = await jobAt(o.token, o.companyId);
+    await rest(o.token, 'punches', [
+      { company_id: o.companyId, job_id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-10T20:00:00Z', status: 'clocked-out' },
+      { company_id: o.companyId, job_id: other, start_at: '2026-12-10T19:00:00Z', end_at: '2026-12-10T21:00:00Z', status: 'clocked-out' },
+    ]);
+    const both = await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10' });
+    expect(both.punches.map((p) => p.flags)).toEqual([['overlap'], ['overlap']]);
+    expect((await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10', jobId: other })).punches).toHaveLength(1);
+
+    const draft = await createInvoiceDraft(ctx, { jobId: job_id });
+    await stepDocument(ctx, 'invoice', draft.id, 'issue');
+    const open = await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10', billing: 'unbilled' });
+    expect(open.punches.map((p) => p.jobId)).toEqual([other]);
+    expect((await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10', billing: 'billed' })).punches.map((p) => p.jobId)).toEqual([job_id]);
+  });
+
+  it('names the worker only when the company has more than one member', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    await rest(o.token, 'punches', { company_id: o.companyId, job_id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-10T20:00:00Z', status: 'clocked-out' });
+    expect((await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10' })).punches[0]!.worker).toBeNull();
+    await addMember(o, 'Pat');
+    expect((await punchesIn(ctx, { from: '2026-12-10', to: '2026-12-10' })).punches[0]!.worker).toEqual(expect.any(String));
+  });
+
+  it('totals expenses as get_expenses does, and downloads a receipt', async () => {
+    const o = await owner();
+    const a = await connect(o, 'look');
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    const path = `${o.companyId}/receipts/r1.png`;
+    const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const res = await fetch(`${API}/storage/v1/object/company-files/${path}`, {
+      method: 'POST',
+      headers: { apikey: publishable, Authorization: `Bearer ${o.token}`, 'Content-Type': 'image/png' },
+      body: bytes,
+    });
+    expect(res.ok).toBe(true);
+    await rest(o.token, 'expenses', { company_id: o.companyId, job_id, amount: 12.5, merchant: 'Hardware', spent_at: '2026-12-10T08:30:00Z', receipt_path: path }); // 00:30 local
+    await rest(o.token, 'expenses', [
+      { company_id: o.companyId, job_id, amount: 7.25, merchant: 'Paint', spent_at: '2026-12-11T07:30:00Z' }, // 23:30 local
+      { company_id: o.companyId, job_id, amount: 99, merchant: 'Next day', spent_at: '2026-12-11T08:30:00Z' },
+      { company_id: o.companyId, job_id, amount: 50, merchant: 'Day before', spent_at: '2026-12-10T07:30:00Z' },
+    ]);
+    const mine = await expensesIn(ctx, { from: '2026-12-10', to: '2026-12-10' });
+    const theirs = await a.call('get_expenses', { from: '2026-12-10', to: '2026-12-10' });
+    expect(mine.expenses.map((e) => e.merchant)).toEqual(['Hardware', 'Paint']);
+    expect(mine.total).toBe(theirs.total);
+    expect(mine.total).toBe(19.75);
+
+    const receipt = mine.expenses[0]!.receiptPath!;
+    expect([...new Uint8Array(await (await receiptBlob(ctx, receipt)).arrayBuffer())]).toEqual([...bytes]);
+    await expect(receiptBlob(ctx, `${o.companyId}/receipts/missing.png`)).rejects.toMatchObject({ code: 'not_found' });
   });
 });

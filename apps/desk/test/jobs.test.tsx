@@ -63,7 +63,7 @@ const full = (over: Partial<JobView> = {}): JobView => ({
       billing: 'unbilled',
     },
   ],
-  expenses: [{ id: 'e1', jobId: 'j1', jobName: 'Kitchen', amount: 12.5, merchant: 'Hardware', description: null, spentAt: '2026-12-10T17:00:00Z', billing: 'unbilled', hasReceipt: false }],
+  expenses: [{ id: 'e1', jobId: 'j1', jobName: 'Kitchen', amount: 12.5, merchant: 'Hardware', description: null, spentAt: '2026-12-10T17:00:00Z', billing: 'unbilled', hasReceipt: false, receiptPath: null }],
   documents: [
     { kind: 'invoice', id: 'i1', number: '12', state: 'issued', title: 'Kitchen', customer: 'Henderson', total: 459, dueDate: '2026-12-30', createdAt: '2026-12-11T00:00:00Z', issuedAt: '2026-12-11T00:00:00Z', paidAt: null, unsent: false, overdue: false },
   ],

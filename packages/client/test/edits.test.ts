@@ -137,6 +137,7 @@ describe('editing an expense', () => {
     spentAt: '2026-12-11T01:20:33+00:00', // Dec 10, 5:20 PM
     billing: 'unbilled',
     hasReceipt: false,
+    receiptPath: null,
     ...over,
   });
 

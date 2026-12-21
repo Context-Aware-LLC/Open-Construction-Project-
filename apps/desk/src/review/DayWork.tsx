@@ -1,7 +1,7 @@
-import { dayWork, moneyText, type ExpenseView, type PunchView } from '@open-construction/client';
+import { dayWork, moneyText, type ExpenseView, type PunchFlag, type PunchView } from '@open-construction/client';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { clock, count, span } from '../format.ts';
+import { clock, count, moment, shortDay, span } from '../format.ts';
 import { useCtx } from '../session.tsx';
 import { Block, useHeading } from './block.tsx';
 import { ExpenseEditor } from './ExpenseEditor.tsx';
@@ -80,26 +80,43 @@ function WorkRow({
   );
 }
 
-export function PunchRow({ punch, ...row }: RowProps & { punch: PunchView }) {
+const FLAGS: Record<PunchFlag, (p: PunchView) => string> = {
+  running: () => 'still running from an earlier day',
+  long: (p) => `${p.hours} h`,
+  no_break: (p) => `${p.hours} h, no break`,
+  overlap: () => 'overlaps another punch',
+};
+
+// `showDay` is for lists that span days; `flags` are the questions about it.
+export function PunchRow({ punch, showDay, ...row }: RowProps & { punch: PunchView & { flags?: PunchFlag[] }; showDay?: boolean }) {
   const tz = useCtx()().company.time_zone;
   return (
-    <WorkRow {...row} name={`${punch.jobName}, ${clock(punch.startAt, tz)}`} billing={punch.billing} editor={<PunchEditor punch={punch} onClose={row.onClose} />}>
+    <WorkRow {...row} name={`${punch.jobName}, ${(showDay ? moment : clock)(punch.startAt, tz)}`} billing={punch.billing} editor={<PunchEditor punch={punch} onClose={row.onClose} />}>
       <Who name={punch.jobName} also={[punch.customer, punch.worker]} />
       <p>
+        {showDay && `${shortDay(punch.startAt, tz)}, `}
         {span(punch.startAt, punch.endAt, tz)} · {punch.hours} h{punch.breaks.length > 0 && ` · ${count(punch.breaks.length, 'break')}`}
       </p>
+      {!!punch.flags?.length && (
+        <p className="reasons">
+          {punch.flags.map((f) => (
+            <span key={f}>{FLAGS[f](punch)}</span>
+          ))}
+        </p>
+      )}
       {punch.notes && <p className="muted">{punch.notes}</p>}
     </WorkRow>
   );
 }
 
-export function ExpenseRow({ expense, ...row }: RowProps & { expense: ExpenseView }) {
+export function ExpenseRow({ expense, showDay, ...row }: RowProps & { expense: ExpenseView; showDay?: boolean }) {
+  const tz = useCtx()().company.time_zone;
   const ctx = useCtx();
   const name = expense.merchant ?? expense.description ?? 'Expense';
   return (
     <WorkRow {...row} name={name} billing={expense.billing} editor={<ExpenseEditor expense={expense} onClose={row.onClose} />}>
       <Who name={name} also={[expense.jobName]} />
-      <p>{moneyText(ctx(), expense.amount)}</p>
+      <p>{showDay ? `${shortDay(expense.spentAt, tz)}, ` : ''}{moneyText(ctx(), expense.amount)}</p>
       {expense.merchant && expense.description && <p className="muted">{expense.description}</p>}
     </WorkRow>
   );

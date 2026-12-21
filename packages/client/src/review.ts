@@ -36,6 +36,8 @@ export interface ExpenseView {
   spentAt: string;
   billing: Billing;
   hasReceipt: boolean;
+  // Where the image is in storage; receiptBlob downloads it.
+  receiptPath: string | null;
 }
 
 export type Reason = PunchFlag | 'auto_clock_out' | 'no_job';
@@ -54,7 +56,7 @@ export type NeedsItem =
 export const PUNCH_VIEW_COLUMNS =
   'id, job_id, user_id, start_at, end_at, notes, billing_status, time_ok_at, breaks(id, start_at, end_at, note), job:jobs(id, name, system, customer:customers(name))';
 
-const rowsOf = (ctx: Ctx, table: string, columns: string) => ctx.db.from(table).select(columns).eq('company_id', ctx.company.company_id);
+export const rowsOf = (ctx: Ctx, table: string, columns: string) => ctx.db.from(table).select(columns).eq('company_id', ctx.company.company_id);
 
 // Who each punch belongs to, or null for everyone when there is one member.
 export async function workerNames(ctx: Ctx): Promise<(userId: string) => string | null> {
@@ -96,6 +98,7 @@ export function expenseView(e: Row): ExpenseView {
     spentAt: e.spent_at,
     billing: e.billing_status,
     hasReceipt: !!e.receipt_path,
+    receiptPath: e.receipt_path ?? null,
   };
 }
 

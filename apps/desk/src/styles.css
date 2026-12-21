@@ -106,6 +106,18 @@ legend { font-weight: 600; font-size: .9rem; padding-inline: .3rem; }
 ul.photos { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
 iframe.pdf { width: 100%; height: 70vh; min-height: 24rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 
+/* The calendar. */
+.week { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .5rem; align-items: start; }
+.day { display: grid; gap: .5rem; padding: .6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); min-width: 0; }
+.day[aria-current] { border-color: var(--accent); }
+.day-head { display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: baseline; }
+.day .today { color: var(--accent); font-size: .85rem; font-weight: 600; }
+.visits { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.visit { display: grid; gap: .1rem; padding: .4rem; border-radius: 8px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+.visit.cancelled { opacity: .65; text-decoration: line-through; }
+.visit .actions { margin-top: .25rem; }
+@media (max-width: 600px) { .week { grid-template-columns: minmax(0, 1fr); } }
+
 @media (max-width: 640px) {
   .side .business { width: 100%; }
   .side nav { margin-left: -.6rem; }

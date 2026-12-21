@@ -1,6 +1,7 @@
 // The desk's screens, in menu order. Later tasks add their entries here.
 import { createElement, type ReactNode } from 'react';
 import type { Level } from '@open-construction/client';
+import { CalendarPage } from './calendar/CalendarPage.tsx';
 import { DocumentsPage } from './billing/DocumentsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 
@@ -14,5 +15,6 @@ export interface Screen {
 
 export const SCREENS: Screen[] = [
   { key: 'review', label: 'Review', component: () => createElement(ReviewPage) },
+  { key: 'calendar', label: 'Calendar', component: () => createElement(CalendarPage) },
   { key: 'documents', label: 'Invoices and reports', also: ['invoice', 'report'], component: () => createElement(DocumentsPage) },
 ];

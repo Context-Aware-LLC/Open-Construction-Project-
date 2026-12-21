@@ -3,7 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   addableWork,
+  appointmentForm,
+  appointmentOps,
+  apply,
+  cancelOps,
   changeRequests,
+  customerChoices,
+  jobsOf,
   createInvoiceDraft,
   deleteDraft,
   documentLink,
@@ -16,6 +22,7 @@ import {
   stepDocument,
   unbilledByJob,
   undo,
+  weekOf,
 } from '../../packages/client/src/index.ts';
 import { connect, deskCtx, owner, rest } from './helpers.ts';
 
@@ -172,5 +179,70 @@ describe('billing a draft from the desk', () => {
     expect(pdf.blob.type).toBe('application/pdf');
     expect(pdf.fileName).toMatch(/\.pdf$/);
     expect(await documentLink(ctx, 'invoice', draft.id)).toMatchObject({ file_name: pdf.fileName, path: expect.stringContaining('/storage/v1/object/sign/') });
+  });
+});
+
+describe('the calendar', () => {
+  async function customer(o: Awaited<ReturnType<typeof owner>>, name = 'Henderson') {
+    return (await rest(o.token, 'customers', { company_id: o.companyId, name }))[0].id as string;
+  }
+
+  it('shows a booking made by the desk to the agent, and a cancelled one only when asked', async () => {
+    const o = await owner();
+    const a = await connect(o, 'look');
+    const ctx = await deskCtx(o);
+    const customerId = await customer(o);
+    const mk = (time: string) => ({ ...appointmentForm(null, '2026-12-21'), customerId, time, tasks: ['Measure'] });
+    const keep = appointmentOps(null, mk('08:30'));
+    const drop = appointmentOps(null, mk('13:00'));
+    await apply(ctx, keep);
+    await apply(ctx, drop);
+
+    const agenda = await a.call('get_agenda', { from: '2026-12-21' });
+    // The agent's list orders by the half's spelling, so afternoon comes first; the set is what matters.
+    expect(agenda.appointments.map((x: { time: string; booked_by: string }) => [x.time, x.booked_by]).sort()).toEqual([['08:30', 'app'], ['13:00', 'app']]);
+
+    const week = await weekOf(ctx, '2026-12-20');
+    expect(week.days[0]).toBe('2026-12-14');
+    expect(week.appointments).toEqual([]);
+    const [mon] = (await weekOf(ctx, '2026-12-21')).appointments;
+    expect(mon).toMatchObject({ time: '08:30', half: 'morning', source: 'app', customer: { name: 'Henderson' }, tasks: ['Measure'] });
+
+    const gone = (await weekOf(ctx, '2026-12-21')).appointments.find((x) => x.time === '13:00')!;
+    await apply(ctx, cancelOps(gone));
+    expect((await weekOf(ctx, '2026-12-21')).appointments.map((x) => x.time)).toEqual(['08:30']);
+    const all = await weekOf(ctx, '2026-12-21', { cancelled: true });
+    expect(all.appointments.map((x) => [x.time, x.status])).toEqual([['08:30', 'booked'], ['13:00', 'cancelled']]);
+    expect((await a.call('get_agenda', { from: '2026-12-21' })).appointments.map((x: { time: string }) => x.time)).toEqual(['08:30']);
+  });
+
+  it('returns a booking made on the web page with its source', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const customer_id = await customer(o);
+    await rest(o.token, 'appointments', { company_id: o.companyId, customer_id, date: '2026-12-22', half: 'afternoon', source: 'web' });
+    expect((await weekOf(ctx, '2026-12-22')).appointments).toEqual([expect.objectContaining({ source: 'web', half: 'afternoon', time: null })]);
+  });
+
+  it('lists only the customer’s active jobs', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const mine = await customer(o);
+    const other = await customer(o, 'Ruiz');
+    await rest(o.token, 'jobs', [
+      { company_id: o.companyId, customer_id: mine, name: 'Kitchen', status: 'active' },
+      { company_id: o.companyId, customer_id: mine, name: 'Old deck', status: 'archived' },
+      { company_id: o.companyId, customer_id: other, name: 'Fence', status: 'active' },
+    ]);
+    expect((await jobsOf(ctx, mine)).map((j) => j.name)).toEqual(['Kitchen']);
+  });
+
+  it('finds customers whose search text has filter characters in it', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    await customer(o, 'Smith, John (Oak St)');
+    await customer(o, 'Ruiz');
+    expect((await customerChoices(ctx, '(smith,%_*')).map((c) => c.name)).toEqual(['Smith, John (Oak St)']);
+    expect((await customerChoices(ctx, '')).map((c) => c.name)).toEqual(['Ruiz', 'Smith, John (Oak St)']);
   });
 });

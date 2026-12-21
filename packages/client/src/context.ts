@@ -166,3 +166,8 @@ export function rateFor(job: Row | null | undefined, customer: Row | null | unde
   }
   return null;
 }
+
+// Search text safe inside a PostgREST or() filter.
+export function like(text: string): string {
+  return `%${text.replace(/[%_,()*\\]/g, ' ').trim()}%`;
+}

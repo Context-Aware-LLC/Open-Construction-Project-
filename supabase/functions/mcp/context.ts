@@ -9,6 +9,7 @@ export {
   dayAfter,
   dayStart,
   fromPg,
+  like,
   local,
   money,
   moneyText,
@@ -41,9 +42,4 @@ export function range(args: { limit?: number; cursor?: string }): { from: number
 
 export function paged<T>(items: T[], r: { from: number; limit: number }): { items: T[]; next_cursor: string | null } {
   return { items, next_cursor: items.length === r.limit ? String(r.from + r.limit) : null };
-}
-
-// Search text safe inside a PostgREST or() filter.
-export function like(text: string): string {
-  return `%${text.replace(/[%_,()*\\]/g, ' ').trim()}%`;
 }

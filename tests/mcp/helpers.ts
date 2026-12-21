@@ -74,7 +74,7 @@ export async function deskCtx(o: Owner, now = new Date()): Promise<Ctx> {
   });
   const { data, error } = await db.rpc('agent_context');
   if (error) throw new Error(error.message);
-  return { db, company: data.companies.find((c: { company_id: string }) => c.company_id === o.companyId), userId: data.user_id, now };
+  return { db, company: data.companies.find((c: { company_id: string }) => c.company_id === o.companyId), userId: data.user_id, now, server: { url: API, key: publishable, token: async () => o.token } };
 }
 
 // A PostgREST call with someone's token; throws on refusal.

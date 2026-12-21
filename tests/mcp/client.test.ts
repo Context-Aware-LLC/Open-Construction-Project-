@@ -8,6 +8,7 @@ import {
   photoBlob,
   taskOps,
   addableWork,
+  agentList,
   appointmentForm,
   appointmentOps,
   apply,
@@ -20,6 +21,7 @@ import {
   customerList,
   customerView,
   deleteDraft,
+  disconnectAgent,
   documentLink,
   documentPdf,
   documentView,
@@ -30,6 +32,7 @@ import {
   listDocuments,
   removeOps,
   needsYou,
+  setAgentLevel,
   setDelivered,
   stepDocument,
   unbilledByJob,
@@ -549,5 +552,57 @@ describe('time and expenses', () => {
     const receipt = mine.expenses[0]!.receiptPath!;
     expect([...new Uint8Array(await (await receiptBlob(ctx, receipt)).arrayBuffer())]).toEqual([...bytes]);
     await expect(receiptBlob(ctx, `${o.companyId}/receipts/missing.png`)).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('connected agents', () => {
+  it('lists a connected agent with its level, newest first', async () => {
+    const o = await owner();
+    const first = await connect(o, 'look', 'First Desk');
+    const second = await connect(o, 'paperwork', 'Second Desk');
+    const list = await agentList(await deskCtx(o));
+    expect(list.map((a) => [a.id, a.name, a.level])).toEqual([
+      [second.connectionId, 'Second Desk', 'paperwork'],
+      [first.connectionId, 'First Desk', 'look'],
+    ]);
+    expect(list[0]).toMatchObject({ clientId: second.clientId, lastSeenAt: null });
+    expect(Date.parse(list[0]!.connectedAt)).not.toBeNaN();
+  });
+
+  it('a lowered level refuses the agent’s next write', async () => {
+    const o = await owner();
+    const a = await connect(o, 'paperwork');
+    const ctx = await deskCtx(o);
+    await a.call('create_customers', { customers: [{ name: 'Before' }] });
+    await setAgentLevel(ctx, a.connectionId, 'look');
+    const write = () => rest(a.token, 'rpc/apply_changes', { p_company: o.companyId, p_ops: [{ op: 'insert', table: 'customers', rows: [{ name: 'After' }] }] });
+    await expect(write()).rejects.toThrow(/row-level security|permission_level/); // what fromPg reports as permission_level
+    expect((await agentList(ctx))[0]!.level).toBe('look');
+  });
+
+  it('disconnecting stops the agent and removes it from the list', async () => {
+    const o = await owner();
+    const a = await connect(o, 'money');
+    const ctx = await deskCtx(o);
+    await a.call('get_business');
+    await disconnectAgent(ctx, (await agentList(ctx))[0]!);
+    expect((await a.raw({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(403);
+    expect(await agentList(ctx)).toEqual([]);
+    const grants = await fetch(`${API}/auth/v1/user/oauth/grants`, { headers: { apikey: publishable, Authorization: `Bearer ${o.token}` } });
+    expect(JSON.stringify(await grants.json())).not.toContain(a.clientId);
+  });
+
+  it('keeps an agent’s grant while it still works for another business', async () => {
+    const o = await owner('First');
+    const a = await connect(o, 'money');
+    const secondId = await rest(o.token, 'rpc/create_company', { p_name: 'Second', p_currency: 'USD', p_time_zone: 'America/Los_Angeles' });
+    await rest(o.token, 'rpc/connect_agent', { p_company: secondId, p_client_id: a.clientId, p_client_name: 'Test Agent', p_level: 'money' });
+    const ctx = await deskCtx(o);
+    await disconnectAgent(ctx, (await agentList(ctx))[0]!);
+    expect(await agentList(ctx)).toEqual([]);
+    // Its sign-in lives on for the second business.
+    expect((await a.call('get_business')).name).toBe('Second');
+    const grants = await fetch(`${API}/auth/v1/user/oauth/grants`, { headers: { apikey: publishable, Authorization: `Bearer ${o.token}` } });
+    expect(JSON.stringify(await grants.json())).toContain(a.clientId);
   });
 });

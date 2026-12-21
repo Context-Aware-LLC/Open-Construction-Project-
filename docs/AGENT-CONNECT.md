@@ -124,8 +124,11 @@ Sign-in codes land in Mailpit at `http://127.0.0.1:54324`.
 
 ## Changing a level or disconnecting
 
-`<site url>/connections` (the installer prints it as `agents_page`) lists the
-connected agents. The owner signs in the same way, then changes an agent's
-level or disconnects it. Either takes effect on the agent's next request, even
+The web desk's Agents page lists the connected agents. The owner signs in to
+the desk the same way, then changes an agent's level or disconnects it (a
+second press confirms). Either takes effect on the agent's next request, even
 though its token hasn't expired; disconnecting also ends its sign-in, so it
-can't refresh the token. The same file serves both pages.
+can't refresh the token, unless the agent still works for another of the
+owner's businesses. `<site url>/connections` (the installer prints it as
+`agents_page`) goes straight to that page; the consent page file only handles
+consent.

@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Level } from '@open-construction/client';
 import { DocumentPage } from './billing/DocumentPage.tsx';
 import { SCREENS } from './screens.ts';
-import { agentsPage, findServer, parseHash, screenHash, type ServerRef } from './server.ts';
+import { findServer, parseHash, screenHash, type ServerRef } from './server.ts';
 import { SessionProvider, useSession } from './session.tsx';
 
 function useHash(): string {
@@ -39,7 +39,7 @@ export function App() {
   }
   return (
     <SessionProvider key={`${server.url} ${server.key}`} server={server}>
-      <Shell server={server} screen={screen}>
+      <Shell screen={screen}>
         <Body screen={screen} id={id} />
       </Shell>
     </SessionProvider>
@@ -72,7 +72,7 @@ function useWide(): boolean {
   return wide;
 }
 
-export function Shell({ server, screen, children }: { server: ServerRef; screen: string; children: ReactNode }) {
+export function Shell({ screen, children }: { screen: string; children: ReactNode }) {
   const { companies, company, choose, signOut } = useSession();
   const wide = useWide();
   return (
@@ -101,7 +101,6 @@ export function Shell({ server, screen, children }: { server: ServerRef; screen:
                 {s.label}
               </a>
             ))}
-            <a href={agentsPage(server)}>Agents</a>
           </nav>
         </details>
         <button type="button" className="quiet" onClick={signOut}>

@@ -2,6 +2,7 @@
 import { createElement, type ReactNode } from 'react';
 import type { Level } from '@open-construction/client';
 import { ActivityPage } from './activity/ActivityPage.tsx';
+import { AgentsPage } from './agents/AgentsPage.tsx';
 import { CalendarPage } from './calendar/CalendarPage.tsx';
 import { CustomerPage } from './customers/CustomerPage.tsx';
 import { CustomersPage } from './customers/CustomersPage.tsx';
@@ -29,4 +30,5 @@ export const SCREENS: Screen[] = [
   { key: 'expenses', label: 'Expenses', component: () => createElement(ExpensesPage) },
   { key: 'documents', label: 'Invoices and reports', also: ['invoice', 'report'], component: () => createElement(DocumentsPage) },
   { key: 'activity', label: 'Activity', component: () => createElement(ActivityPage) },
+  { key: 'agents', label: 'Agents', show: 'money', component: () => createElement(AgentsPage) },
 ];

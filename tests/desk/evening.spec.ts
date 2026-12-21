@@ -249,7 +249,27 @@ test('the billing screens fit a phone', async ({ page }) => {
   await page.getByRole('button', { name: 'Add your own line' }).click();
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   expect(await fits()).toBe(true);
+  // The menu is closed at phone width.
+  await page.getByText('Menu', { exact: true }).click();
   await page.getByRole('link', { name: 'Invoices and reports', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Invoices and reports' })).toBeVisible();
   expect(await fits()).toBe(true);
+});
+
+test('the old connections address lands on the desk’s Agents page, where an agent is lowered and disconnected', async ({ page }) => {
+  const { o, agent } = await evening();
+  await signIn(page, o);
+  await page.goto('/connections');
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
+  expect(page.url()).toMatch(/\/desk\/#\/s\/[^/]+\/[^/]+\/agents$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Night Desk' })).toBeVisible();
+
+  await page.getByLabel('What Night Desk may do').selectOption('Look only');
+  await expect(page.getByLabel('What Night Desk may do')).toHaveValue('look');
+  expect((await rest(o.token, `agent_connections?id=eq.${agent.connectionId}&select=level`))[0].level).toBe('look');
+
+  await page.getByRole('button', { name: 'Disconnect Night Desk' }).click();
+  await page.getByRole('button', { name: 'Press again to disconnect' }).click();
+  await expect(page.getByText(/No agents are connected/)).toBeVisible();
+  expect((await agent.raw({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(403);
 });

@@ -93,7 +93,7 @@ function Business({ client, server, userId, children }: { client: Client; server
     () =>
       company && companies
         ? {
-            ctx: () => ({ db: client, company, userId, now: new Date() }),
+            ctx: () => ({ db: client, company, userId, now: new Date(), server: { url: server.url, key: server.key, token: async () => (await client.auth.getSession()).data.session?.access_token ?? null } }),
             companies,
             company,
             choose: (id) => {
@@ -103,7 +103,7 @@ function Business({ client, server, userId, children }: { client: Client; server
             signOut,
           }
         : null,
-    [client, companies, company, remembered, signOut, userId]
+    [client, companies, company, remembered, server.key, server.url, signOut, userId]
   );
 
   if (session) {

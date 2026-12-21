@@ -33,6 +33,9 @@ export interface Ctx {
   // Where the server is reached from outside, when it matters (the agent's
   // server hands out links).
   origin?: string;
+  // The server the session belongs to, for the few calls made outside the
+  // database client (ending an agent's sign-in).
+  server?: { url: string; key: string; token(): Promise<string | null> };
 }
 
 // A refusal the caller can act on: a short code, what happened, what to do.

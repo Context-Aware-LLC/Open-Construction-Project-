@@ -36,7 +36,7 @@ afterEach(() => {
 describe('menu', () => {
   it('links every screen and marks the current one', () => {
     location.hash = `${base}/review`;
-    render(<Shell server={server} screen="review"><p /></Shell>);
+    render(<Shell screen="review"><p /></Shell>);
     for (const s of SCREENS) {
       expect(screen.getByRole('link', { name: s.label }).getAttribute('href')).toBe(screenHash(s.key));
     }
@@ -46,7 +46,7 @@ describe('menu', () => {
 
   it('highlights an entry for its other screens', () => {
     location.hash = `${base}/invoice/i1`;
-    render(<Shell server={server} screen="invoice"><p /></Shell>);
+    render(<Shell screen="invoice"><p /></Shell>);
     expect(screen.getByRole('link', { name: 'Invoices and reports' }).getAttribute('aria-current')).toBe('page');
   });
 
@@ -62,7 +62,7 @@ describe('menu', () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
     try {
       location.hash = `${base}/review`;
-      render(<Shell server={server} screen="review"><p /></Shell>);
+      render(<Shell screen="review"><p /></Shell>);
       const summary = screen.getByText('Menu', { selector: 'summary' });
       const details = summary.closest('details')!;
       expect(details.open).toBe(false);

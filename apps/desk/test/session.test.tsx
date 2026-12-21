@@ -59,7 +59,7 @@ function Open() {
 const open = () =>
   render(
     <SessionProvider server={server}>
-      <Shell server={server} screen="review">
+      <Shell screen="review">
         <Open />
       </Shell>
     </SessionProvider>

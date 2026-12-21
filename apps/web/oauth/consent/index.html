@@ -6,12 +6,11 @@
 <meta name="referrer" content="no-referrer">
 <title>Open Construction agents</title>
 <!--
-  Two pages in one file, chosen by the path:
-    .../oauth/consent   an agent's sign-in lands here: the owner signs in with
-                        an emailed code, picks how much the agent may do
-                        (nothing is preselected) and approves.
-    .../connections     the owner sees connected agents, changes a level or
-                        disconnects one.
+  .../oauth/consent   an agent's sign-in lands here: the owner signs in with
+                      an emailed code, picks how much the agent may do
+                      (nothing is preselected) and approves.
+  .../connections     the list of connected agents now lives in the web desk;
+                      a visit here goes to its Agents page.
   Everything here talks straight to the owner's own server; no other service
   is involved. One self-contained file, so it works as the static site's 404
   page too (see docs/AGENT-CONNECT.md).
@@ -40,10 +39,6 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   .error { color: var(--bad); font-weight: 600; }
-  .agent { padding: 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin-bottom: .75rem; }
-  .agent h2 { font-size: 1.05rem; margin: 0 0 .2rem; }
-  .agent .row { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; margin-top: .75rem; }
-  select { font: inherit; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -92,23 +87,12 @@
     </form>
   </section>
 
-  <section id="connections" hidden>
-    <h1>Connected agents</h1>
-    <p class="muted">Signed in as <span id="who2"></span>. A change takes effect on the agent’s next request.</p>
-    <label class="field" id="company-pick2-label" for="company-pick2" hidden>Business</label>
-    <select id="company-pick2" hidden></select>
-    <div id="agents" style="margin-top: 1rem"></div>
-    <p id="no-agents" class="muted" hidden>No agents are connected. To connect one, add this server’s MCP address to the agent; it brings you to a page to approve it.</p>
-  </section>
-
   <p id="error" class="error" role="alert" hidden></p>
 </main>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const show = (id) => { for (const s of ['loading', 'signin', 'consent', 'connections']) $(s).hidden = s !== id; };
-const LEVELS = { look: 'Look only', paperwork: 'Do the paperwork', money: 'Run the money' };
-const page = /\/connections\/?$/.test(location.pathname) ? 'connections' : 'consent';
+const show = (id) => { for (const s of ['loading', 'signin', 'consent']) $(s).hidden = s !== id; };
 const fail = (msg) => { $('error').textContent = msg; $('error').hidden = false; };
 
 // Which server: encoded in the path (/s/<host>/<publishable key>/oauth/consent,
@@ -118,13 +102,14 @@ async function server() {
   if (m) {
     const host = decodeURIComponent(m[1]);
     const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
-    return { url: `${local ? 'http' : 'https'}://${host}`, key: decodeURIComponent(m[2]) };
+    // The site's root is whatever precedes /s/<host>/<key>.
+    return { url: `${local ? 'http' : 'https'}://${host}`, key: decodeURIComponent(m[2]), root: location.pathname.slice(0, m.index + 1) };
   }
   const root = location.pathname.replace(/\/(?:oauth\/consent|connections)\/?$/, '/');
   const res = await fetch(`${root}config.json`, { cache: 'no-store' });
   if (!res.ok) throw new Error('This page doesn’t know which server to use (no config.json).');
   const c = await res.json();
-  return { url: c.url.replace(/\/$/, ''), key: c.publishable_key };
+  return { url: c.url.replace(/\/$/, ''), key: c.publishable_key, root };
 }
 
 const params = new URLSearchParams(location.search);
@@ -199,71 +184,6 @@ async function consent() {
   show('consent');
 }
 
-async function connections() {
-  const ctx = await call('/rest/v1/rpc/agent_context', { method: 'POST', body: {} });
-  const companies = ctx.companies.filter((c) => c.level === 'money');
-  if (!companies.length) throw new Error('This account doesn’t own a business on this server.');
-  $('who2').textContent = session.email || '';
-  const pick = $('company-pick2');
-  if (!pick.options.length) for (const c of companies) pick.add(new Option(c.name, c.company_id));
-  if (companies.length > 1) { pick.hidden = false; $('company-pick2-label').hidden = false; }
-  pick.onchange = () => connections().catch((e) => fail(e.message));
-  const rows = await call(`/rest/v1/agent_connections?company_id=eq.${pick.value}&revoked_at=is.null&select=id,client_id,client_name,level,created_at,last_seen_at&order=created_at.desc`);
-  const list = $('agents');
-  list.replaceChildren();
-  $('no-agents').hidden = rows.length > 0;
-  const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'never');
-  for (const r of rows) {
-    const card = document.createElement('div');
-    card.className = 'agent';
-    const name = document.createElement('h2');
-    name.textContent = r.client_name || 'An agent';
-    const meta = document.createElement('div');
-    meta.className = 'muted';
-    meta.textContent = `Connected ${day(r.created_at)} · last used ${day(r.last_seen_at)}`;
-    const row = document.createElement('div');
-    row.className = 'row';
-    const level = document.createElement('select');
-    level.setAttribute('aria-label', `What ${name.textContent} may do`);
-    for (const [v, t] of Object.entries(LEVELS)) level.add(new Option(t, v, false, v === r.level));
-    level.onchange = async () => {
-      try {
-        await call(`/rest/v1/agent_connections?id=eq.${r.id}`, { method: 'PATCH', body: { level: level.value }, prefer: 'return=minimal' });
-        r.level = level.value;
-        $('error').hidden = true;
-      } catch (e) { fail(e.message); level.value = r.level; }
-    };
-    const off = document.createElement('button');
-    off.type = 'button';
-    off.textContent = 'Disconnect';
-    off.onclick = async () => {
-      // Second press confirms; no browser dialog.
-      if (!off.dataset.sure) {
-        off.dataset.sure = '1';
-        off.textContent = 'Press again to disconnect';
-        off.className = 'primary';
-        return;
-      }
-      off.disabled = true;
-      try {
-        await call('/rest/v1/rpc/revoke_agent', { method: 'POST', body: { p_connection: r.id } });
-        // Also end its sign-in, unless it still works for another business.
-        const still = await call(`/rest/v1/agent_connections?client_id=eq.${encodeURIComponent(r.client_id)}&revoked_at=is.null&select=id`);
-        if (!still.length) await call(`/auth/v1/user/oauth/grants?client_id=${encodeURIComponent(r.client_id)}`, { method: 'DELETE' }).catch(() => {});
-        $('error').hidden = true;
-        await connections();
-      } catch (e) { fail(e.message); }
-    };
-    row.append(level, off);
-    card.append(name, meta, row);
-    list.append(card);
-  }
-  show('connections');
-}
-
-// What to show once signed in.
-const next = () => (page === 'connections' ? connections() : consent());
-
 function signIn() {
   show('signin');
   let email = '';
@@ -281,16 +201,22 @@ function signIn() {
     try {
       keep(await call('/auth/v1/verify', { method: 'POST', body: { type: 'email', email, token: $('code').value.trim() }, auth: false }));
       $('error').hidden = true;
-      await next();
+      await consent();
     } catch (e) { fail(e.message); }
   };
   $('restart').onclick = () => { $('code-form').hidden = true; $('email-form').hidden = false; };
 }
 
 try {
-  if (page === 'consent' && !authorizationId) throw new Error('This page opens from an agent’s “connect” link; there is nothing to approve here.');
   S = await server();
-  if (await restore()) await next().catch((e) => { localStorage.removeItem(store()); signIn(); fail(e.message); });
+  // The connected-agents list is the web desk's Agents page.
+  if (/\/connections\/?$/.test(location.pathname)) {
+    const desk = `${location.origin}${S.root}desk/#/s/${encodeURIComponent(new URL(S.url).host)}/${encodeURIComponent(S.key)}/agents`;
+    location.replace(desk);
+    await new Promise(() => {});
+  }
+  if (!authorizationId) throw new Error('This page opens from an agent’s “connect” link; there is nothing to approve here.');
+  if (await restore()) await consent().catch((e) => { localStorage.removeItem(store()); signIn(); fail(e.message); });
   else signIn();
 } catch (e) { show(null); fail(e.message); }
 </script>

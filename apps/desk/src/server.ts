@@ -35,11 +35,6 @@ export function screenHash(screen: string): string {
   return server ? `#/s/${encodeURIComponent(server.host)}/${encodeURIComponent(server.key)}/${screen}` : `#/${screen}`;
 }
 
-// The connected-agents page, part of the site this desk sits in.
-export function agentsPage(server: ServerRef): string {
-  return new URL(`../s/${encodeURIComponent(server.host)}/${encodeURIComponent(server.key)}/connections`, location.href.split('#')[0]).href;
-}
-
 export function rememberServer(server: ServerRef): void {
   localStorage.setItem(LAST, JSON.stringify(server));
 }

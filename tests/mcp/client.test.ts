@@ -26,6 +26,7 @@ import {
   customerChoices,
   jobsOf,
   createInvoiceDraft,
+  createPairing,
   customerList,
   customerView,
   deleteDraft,
@@ -686,5 +687,34 @@ describe('settings', () => {
     const asAgent = { ...ctx, db: (await deskCtx({ ...o, token: a.token })).db };
     await expect(saveBusiness(asAgent, { phone: '555-0000' })).rejects.toMatchObject({ code: 'permission_level' });
     expect((await loadSettings(ctx)).business.phone).toBeNull();
+  });
+});
+
+describe('pairing a phone from the desk', () => {
+  const pair = (token: string) => fetch(`${API}/functions/v1/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+
+  it('mints a token the pair function redeems once, into an owner session', async () => {
+    const o = await owner();
+    const { token, expiresAt } = await createPairing(await deskCtx(o), 30);
+    expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 25 * 60_000);
+    expect(expiresAt.getTime()).toBeLessThan(Date.now() + 31 * 60_000);
+    const res = await pair(token);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ user_id: o.userId, company_id: o.companyId });
+    const again = await pair(token);
+    expect(again.status).toBe(400);
+    expect(await again.json()).toMatchObject({ error: 'pairing_invalid' });
+  });
+
+  it('lasts an hour unless told otherwise', async () => {
+    const { expiresAt } = await createPairing(await deskCtx(await owner()));
+    expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 55 * 60_000);
+  });
+
+  it('is refused to an agent', async () => {
+    const o = await owner();
+    const a = await connect(o, 'money');
+    const asAgent = { ...(await deskCtx(o)), db: (await deskCtx({ ...o, token: a.token })).db };
+    await expect(createPairing(asAgent)).rejects.toMatchObject({ code: 'not_allowed', message: expect.stringMatching(/An agent never can/) });
   });
 });

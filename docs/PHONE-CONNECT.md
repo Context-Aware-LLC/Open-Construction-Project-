@@ -7,8 +7,8 @@ syncs when it can.
 
 ## Pairing
 
-The owner gets a **pairing code** at the end of an install (and, later, from
-the web desk). It is one string, shown as a QR code:
+The owner gets a **pairing code** at the end of an install (and any time from
+the web desk: Settings, "Connect a phone"). It is one string, shown as a QR code:
 
 ```
 ocpair1.<base64url of {"url": "<server url>", "key": "<publishable key>", "token": "<64 hex>"}>

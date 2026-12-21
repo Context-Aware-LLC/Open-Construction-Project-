@@ -142,3 +142,6 @@ iframe.pdf { width: 100%; height: 70vh; min-height: 24rem; border: 1px solid var
 .settings textarea { width: 100%; }
 .logo { display: grid; gap: .5rem; justify-items: start; }
 .logo img { max-width: 14rem; max-height: 6rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.phone { display: grid; gap: .75rem; justify-items: start; }
+.phone .code { overflow-wrap: anywhere; user-select: all; }
+.qr { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }

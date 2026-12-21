@@ -171,4 +171,12 @@ describe('customer choices', () => {
     expect(or).toContain(`name.ilike.${like('hall,(')}`);
     expect(or).not.toContain('hall,');
   });
+
+  it('ranks a punctuated name by what was typed', async () => {
+    const { ctx } = fake([
+      { id: '1', name: 'Jr Smith' },
+      { id: '2', name: 'Smith, (Jr) 100%' },
+    ]);
+    expect((await customerChoices(ctx, 'Smith, (Jr)'))[0]).toEqual({ id: '2', name: 'Smith, (Jr) 100%' });
+  });
 });

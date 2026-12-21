@@ -2,7 +2,7 @@
 // change and cancel them. The forms speak what people type (HH:MM, empty for
 // none); the writes are the database's own rows.
 import { addDays } from '../../domain/src/index.ts';
-import { like, matching, must, newId, Refusal, type Ctx, type Op, type Row } from './context.ts';
+import { matching, must, newId, Refusal, type Ctx, type Op, type Row } from './context.ts';
 
 export interface AppointmentView {
   id: string;
@@ -179,7 +179,8 @@ export async function customerChoices(ctx: Ctx, text: string): Promise<{ id: str
   let q = ctx.db.from('customers').select('id, name').eq('company_id', ctx.company.company_id).order('name').order('id').limit(200);
   q = matching(q, text, ['name', 'phone', 'email', 'address']);
   const rows = await must<Row[]>(q);
-  const start = like(text).slice(1, -1).toLowerCase();
+  // The raw text, so "Smith, (Jr)" prefixes "Smith, (Jr) 100%"; trailing punctuation is still being typed.
+  const start = text.trim().toLowerCase().replace(/[\s,()%_*\\]+$/, '');
   const rank = (r: Row) => (String(r.name).toLowerCase().startsWith(start) ? 0 : 1);
   return rows
     .map((r, i) => ({ r, i }))

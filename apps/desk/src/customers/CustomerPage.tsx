@@ -69,8 +69,8 @@ export function CustomerPage({ id }: { id: string }) {
       {archive.error && <Problem error={archive.error} />}
 
       <section className="block" aria-label="Details">
-        {[c.phone, c.email, c.address].filter(Boolean).map((line) => (
-          <p key={line}>{line}</p>
+        {[c.phone, c.email, c.address].filter(Boolean).map((line, i) => (
+          <p key={`${i} ${line}`}>{line}</p>
         ))}
         {c.hourlyRate != null && <p className="muted">{`Rate ${moneyText(ctx(), c.hourlyRate)} an hour`}</p>}
         {c.notes && <p>{c.notes}</p>}

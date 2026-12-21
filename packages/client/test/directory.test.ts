@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { customerForm, customerOps, like, removeOps, Refusal, type Company, type CustomerEdit, type CustomerView } from '../src/index.ts';
+import { customerForm, customerOps, like, matching, removeOps, Refusal, type Company, type CustomerEdit, type CustomerView } from '../src/index.ts';
 
 const company = (currency: string): Company => ({ company_id: 'c', name: 'Test Co', currency, time_zone: 'America/Los_Angeles', level: 'money', connection_id: null });
 const USD = company('USD');
@@ -80,6 +80,33 @@ describe('changing a customer', () => {
 describe('removing', () => {
   it('deletes the one record', () => {
     expect(removeOps('customers', 'c1')).toEqual([{ op: 'delete', table: 'customers', ids: ['c1'] }]);
+  });
+});
+
+describe('matching', () => {
+  const recorder = () => {
+    const filters: string[] = [];
+    const q = { or: (f: string) => (filters.push(f), q) };
+    return { q, filters };
+  };
+
+  it('leaves nothing in a filter that could change its meaning', () => {
+    const { q, filters } = recorder();
+    matching(q, 'a,b)(%_*', ['name', 'phone']);
+    expect(filters).toEqual(['name.ilike.%a%,phone.ilike.%a%', 'name.ilike.%b%,phone.ilike.%b%']);
+  });
+
+  it('adds no filter for punctuation alone', () => {
+    const { q, filters } = recorder();
+    matching(q, ',()%_*', ['name']);
+    matching(q, undefined, ['name']);
+    expect(filters).toEqual([]);
+  });
+
+  it('keeps each part of "Smith, (Jr)" as its own filter', () => {
+    const { q, filters } = recorder();
+    matching(q, 'Smith, (Jr)', ['name']);
+    expect(filters).toEqual(['name.ilike.%Smith%', 'name.ilike.%Jr%']);
   });
 });
 

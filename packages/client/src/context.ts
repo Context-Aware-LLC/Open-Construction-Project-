@@ -167,7 +167,8 @@ export function rateFor(job: Row | null | undefined, customer: Row | null | unde
   return null;
 }
 
-// Search text safe inside a PostgREST or() filter.
+// Search text safe inside a PostgREST or() filter. For one part already split
+// on punctuation; user search text goes through matching().
 export function like(text: string): string {
   return `%${text.replace(/[%_,()*\\]/g, ' ').trim()}%`;
 }

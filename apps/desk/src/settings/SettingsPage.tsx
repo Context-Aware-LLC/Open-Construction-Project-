@@ -1,5 +1,4 @@
-// The business's own settings, and pairing a phone. Exporting the books joins
-// this page as a section.
+// The business's own settings, and pairing a phone. Exporting the books is a section too.
 import { loadSettings, RANK } from '@open-construction/client';
 import { useQuery } from '@tanstack/react-query';
 import { Problem } from '../problem.tsx';
@@ -7,6 +6,7 @@ import { useCtx, useSession } from '../session.tsx';
 import { Page } from '../ui/Page.tsx';
 import { AppearanceSection } from './Appearance.tsx';
 import { BusinessSection, PaymentSection, RatesSection } from './Business.tsx';
+import { ExportSection } from './Export.tsx';
 import { PhoneSection } from './Phone.tsx';
 
 export function SettingsPage() {
@@ -25,6 +25,7 @@ export function SettingsPage() {
           <PaymentSection business={query.data.business} />
           <AppearanceSection values={query.data.values} />
           {RANK[company.level] >= RANK.money && <PhoneSection />}
+          {RANK[company.level] >= RANK.money && <ExportSection />}
         </div>
       )}
     </Page>

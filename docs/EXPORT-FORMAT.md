@@ -64,3 +64,11 @@ continues after the highest number restored.
 
 Export and restore read `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` from the
 environment.
+
+## From the web desk
+
+Settings has an Export section that builds the same bundle in the browser and
+hands it over as one zip, `<business name>-export-<YYYY-MM-DD>/` at the top. A
+zip of a bundle's folder from the web desk is the same bundle: unzip it and give
+the CLI's `check` and `restore` the folder inside. Issued PDFs aren't in it, and
+it isn't encrypted.

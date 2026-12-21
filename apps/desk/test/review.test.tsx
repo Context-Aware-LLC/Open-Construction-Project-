@@ -57,6 +57,7 @@ const request = (over: Partial<ChangeRequest> = {}): ChangeRequest => ({
   undoId: 70,
   at: '2026-12-20T20:00:00Z',
   by: 'Night Desk',
+  byId: 'k1',
   undone: false,
   changes: [{ eventId: 70, table: 'customers', recordId: 'x', action: 'update', label: 'Hendersen', fields: { name: { from: 'Henderson', to: 'Hendersen' } } }],
   ...over,

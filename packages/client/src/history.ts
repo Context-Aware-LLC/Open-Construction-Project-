@@ -19,6 +19,8 @@ export interface ChangeRequest {
   undoId: number;
   at: string;
   by: string;
+  // The agent connection behind `by`; null for the app, an import or the server.
+  byId: string | null;
   undone: boolean;
   changes: Change[];
 }
@@ -61,7 +63,7 @@ function labelFor(ctx: Ctx, row: Row): string {
 const SOURCES: Record<string, string> = { app: 'The app', import: 'An import', system: 'The server' };
 
 // Requests between two instants (`to` not included), newest first.
-export async function changeRequests(ctx: Ctx, opts: { from: Date; to: Date; agentsOnly: boolean }): Promise<ChangeRequest[]> {
+export async function changeRequests(ctx: Ctx, opts: { from: Date; to: Date; agentsOnly: boolean; by?: string }): Promise<ChangeRequest[]> {
   const [events, connections] = await Promise.all([
     all((start, end) => {
       let q = ctx.db
@@ -71,6 +73,9 @@ export async function changeRequests(ctx: Ctx, opts: { from: Date; to: Date; age
         .gte('at', opts.from.toISOString())
         .lt('at', opts.to.toISOString());
       if (opts.agentsOnly) q = q.eq('source', 'agent');
+      // An agent connection id, or 'app' for the owner's own; a disconnected agent keeps its id.
+      if (opts.by === 'app') q = q.eq('source', 'app');
+      else if (opts.by) q = q.eq('source', 'agent').eq('connection_id', opts.by);
       return q.order('id', { ascending: false }).range(start, end);
     }),
     must<Row[]>(ctx.db.from('agent_connections').select('id, client_name').eq('company_id', ctx.company.company_id)),
@@ -87,6 +92,7 @@ export async function changeRequests(ctx: Ctx, opts: { from: Date; to: Date; age
         undoId: e.id,
         at: e.at,
         by: e.source === 'agent' ? names.get(e.connection_id) || 'An agent' : (SOURCES[e.source] ?? e.source),
+        byId: e.source === 'agent' ? e.connection_id : null,
         undone: e.undone_by != null,
         changes: [],
       };
@@ -103,6 +109,15 @@ export async function changeRequests(ctx: Ctx, opts: { from: Date; to: Date; age
     });
   }
   return [...requests.values()];
+}
+
+// Everyone who can have made a change: every agent connection, revoked ones
+// too, and the app.
+export async function changeSources(ctx: Ctx): Promise<{ id: string; name: string }[]> {
+  const connections = await must<Row[]>(
+    ctx.db.from('agent_connections').select('id, client_name').eq('company_id', ctx.company.company_id).order('created_at', { ascending: true })
+  );
+  return [...connections.map((c) => ({ id: c.id as string, name: (c.client_name as string) || 'An agent' })), { id: 'app', name: SOURCES.app! }];
 }
 
 export async function undo(ctx: Ctx, undoId: number): Promise<void> {

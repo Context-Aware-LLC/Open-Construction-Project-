@@ -13,6 +13,7 @@ import {
   apply,
   cancelOps,
   changeRequests,
+  changeSources,
   customerChoices,
   jobsOf,
   createInvoiceDraft,
@@ -103,6 +104,31 @@ describe('change requests', () => {
     await undo(ctx, request!.undoId);
     expect((await changeRequests(ctx, span))[0]).toMatchObject({ request: request!.request, undone: true });
     expect(await rest(o.token, `punches?company_id=eq.${o.companyId}`)).toEqual([]);
+  });
+
+  it('narrows to one agent, to the owner’s own, or to an agent since disconnected', async () => {
+    const o = await owner();
+    const one = await connect(o, 'paperwork', 'Night Desk');
+    const two = await connect(o, 'paperwork', 'Day Desk');
+    const ctx = await deskCtx(o);
+    const [customer] = await rest(o.token, 'customers', { company_id: o.companyId, name: 'Hendersen' });
+    await one.call('update_customer', { id: customer.id, name: 'Henderson' });
+    await two.call('update_customer', { id: customer.id, phone: '555-0100' });
+    const span = { from: new Date(Date.now() - 3_600_000), to: new Date(Date.now() + 3_600_000), agentsOnly: false };
+
+    const mine = await changeRequests(ctx, { ...span, by: one.connectionId });
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ by: 'Night Desk', byId: one.connectionId });
+    expect((await changeRequests(ctx, { ...span, by: two.connectionId })).map((r) => r.by)).toEqual(['Day Desk']);
+
+    const app = await changeRequests(ctx, { ...span, by: 'app' });
+    expect(app.length).toBeGreaterThan(0);
+    expect(app.every((r) => r.by === 'The app' && r.byId === null)).toBe(true);
+
+    await rest(o.token, `agent_connections?id=eq.${one.connectionId}`, { revoked_at: new Date().toISOString() }, 'PATCH');
+    expect(await changeRequests(ctx, { ...span, by: one.connectionId })).toHaveLength(1);
+    const sources = await changeSources(ctx);
+    expect(sources).toEqual(expect.arrayContaining([{ id: one.connectionId, name: 'Night Desk' }, { id: two.connectionId, name: 'Day Desk' }, { id: 'app', name: 'The app' }]));
   });
 
   it('shows an edit as the fields that changed, from and to', async () => {

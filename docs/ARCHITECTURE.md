@@ -172,6 +172,18 @@ enforcing every rule. An issued document has `delivered_at`, set by the owner
 (or an agent's `mark_delivered`) when it went out to the customer: this system
 sends nothing itself, and the review lists issued documents with it empty.
 
+The other screens are Calendar, Customers, Jobs, Time, Expenses, Invoices and
+reports, Activity, Agents and Settings. Every business write is one
+`apply_changes` call with ids the desk makes; settings go through
+`put_settings` and keep keys the desk doesn't know (the phone's `branding`,
+`employee/<id>`). Settings also pairs a phone (a one-time code made by
+`create_pairing_token`, held only in the page's state, good for an hour) and
+exports the books: `exportBooks` in `packages/client` writes the same bundle
+as `packages/export`, and the desk zips it in the tab. An export that sees the
+books change while it reads starts over, and the zip is handed over only when it
+finished whole. Currency and time zone are read-only there, since changing them
+after records exist would silently reprice or reshuffle days.
+
 ### PDFs
 
 `supabase/functions/document` draws an invoice or work report with `pdf-lib`

@@ -9,12 +9,13 @@ export interface ServerConfig {
 }
 
 export class ServerError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly body: unknown
-  ) {
+  readonly status: number;
+  readonly body: unknown;
+  // Written out, not as parameter properties: Node strips types and cannot run those.
+  constructor(message: string, status: number, body: unknown) {
     super(message);
+    this.status = status;
+    this.body = body;
   }
 }
 

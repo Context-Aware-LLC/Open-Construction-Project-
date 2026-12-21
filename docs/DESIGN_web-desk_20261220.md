@@ -168,7 +168,12 @@ Access stays in the database's `private` functions; the desk only hides what it 
 1. **Shared code and the review page** (built 2026-12-20): `packages/client`, the app shell, sign-in, review, punch and
    expense editing, undo.
 2. **Billing** (built 2026-12-20): draft editor, issue, payment, void, the `document` function, Mark sent, the agent's PDF tool.
-3. **The rest:** calendar, customers, jobs, activity, agents, settings, phone pairing, export.
+3. **The rest** (built 2026-12-20): calendar, customers, jobs, time and expenses, activity, agents (the old
+   `/connections` address redirects into the desk), settings, phone pairing and export (a zip of the CLI's bundle
+   folder, built in the tab). Proven on the local stack by `tests/desk/other-screens.spec.ts`: every screen opens with
+   a clean console, an exported zip passes the CLI's `check`, a pairing code works once, and the screens fit 375 px.
+   Still open, as hosted checks: a hosted free project's cold start for `document`, the installer's Docker target,
+   and the PDF preview in a real Chrome (phase 5).
 
 Proof of the PDF function (2026-12-20, local runtime with the same 2 s CPU limit, not a hosted free project): an
 invoice with a logo, accent, serif font, QR code and two photos draws in about 140 ms warm. Twelve large photos

@@ -1,75 +1,9 @@
 // The owner's evening, in a real browser against a real server: an agent
 // recorded the day over MCP, and the owner checks it, fixes it, bills it and
 // undoes a mistake.
-import { expect, test as base, type Page } from '@playwright/test';
-import { connect, owner, rest, type Agent, type Owner } from '../mcp/helpers.ts';
-
-const MAIL = process.env.MAILPIT_URL ?? 'http://127.0.0.1:54324';
-const TZ = 'America/Los_Angeles';
-const dayKey = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(at);
-
-const test = base.extend<{ quiet: void }>({
-  // Nothing may reach the console: a policy violation shows up there first.
-  quiet: [
-    async ({ page }, use) => {
-      const said: string[] = [];
-      page.on('console', (m) => m.type() === 'error' && said.push(m.text()));
-      page.on('pageerror', (e) => said.push(e.message));
-      await use();
-      expect(said).toEqual([]);
-    },
-    { auto: true },
-  ],
-});
-
-interface Evening {
-  o: Owner;
-  agent: Agent;
-  kitchen: string;
-}
-
-// Yesterday's long punch, and today's work up to now.
-async function evening(): Promise<Evening> {
-  const o = await owner('Henderson Builders');
-  const agent = await connect(o, 'money', 'Night Desk');
-  const { customers } = await agent.call('create_customers', { customers: [{ name: 'Henderson' }] });
-  const { jobs } = await agent.call('create_jobs', {
-    jobs: [
-      { name: 'Kitchen', customer_id: customers[0].id, hourly_rate: 65 },
-      { name: 'Fence', customer_id: customers[0].id, hourly_rate: 50 },
-    ],
-  });
-  const [kitchen, fence] = jobs.map((j: { id: string }) => j.id);
-  const today = dayKey(new Date());
-  const yesterday = dayKey(new Date(Date.now() - 86_400_000));
-  await agent.call('record_time', { entries: [{ job_id: fence, start: `${yesterday}T06:30`, end: `${yesterday}T18:00` }] });
-  await agent.call('record_time', { entries: [{ job_id: kitchen, start: `${today}T08:00`, end: `${today}T15:30`, notes: 'Cabinets' }] });
-  await agent.call('log_expenses', { expenses: [{ job_id: kitchen, amount: 84, merchant: 'Lumber yard', date: `${today}T10:00` }] });
-  await agent.call('update_customer', { id: customers[0].id, name: 'Hendersen' });
-  return { o, agent, kitchen };
-}
-
-async function codeFor(email: string): Promise<string> {
-  let code: string | undefined;
-  await expect(async () => {
-    const found = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    const mail = await (await fetch(`${MAIL}/api/v1/message/${found.messages[0].ID}`)).json();
-    code = /\b\d{6}\b/.exec(mail.Text)?.[0];
-    expect(code).toBeTruthy();
-  }).toPass();
-  return code!;
-}
-
-async function signIn(page: Page, o: Owner) {
-  await page.goto('/desk/');
-  await page.getByLabel('Email').fill(o.email);
-  await page.getByRole('button', { name: 'Email me a code' }).click();
-  await page.getByLabel('Code from the email').fill(await codeFor(o.email));
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText(/^Needs you: \d/)).toBeVisible();
-}
-
-const block = (page: Page, name: string) => page.getByRole('region', { name });
+import { expect } from '@playwright/test';
+import { rest } from '../mcp/helpers.ts';
+import { block, dayKey, evening, signIn, test } from './helpers.ts';
 
 test('the owner reviews the day an agent recorded', async ({ page }) => {
   const { o, agent, kitchen } = await evening();

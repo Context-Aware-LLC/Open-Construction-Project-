@@ -25,6 +25,8 @@ export const API = status.API_URL!;
 export const MCP_URL = `${API}/functions/v1/mcp`;
 export const publishable = status.PUBLISHABLE_KEY!;
 const secret = status.SECRET_KEY!;
+// For tests that drive the CLI's export, which takes the service key.
+export const serviceKey = secret;
 const REDIRECT = 'http://localhost:9999/callback';
 
 async function json(res: Response): Promise<any> {

@@ -7,3 +7,4 @@ export * from './review.ts';
 export * from './edits.ts';
 export * from './documents.ts';
 export * from './print.ts';
+export * from './directory.ts';

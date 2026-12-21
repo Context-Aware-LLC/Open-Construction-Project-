@@ -171,3 +171,15 @@ export function rateFor(job: Row | null | undefined, customer: Row | null | unde
 export function like(text: string): string {
   return `%${text.replace(/[%_,()*\\]/g, ' ').trim()}%`;
 }
+
+// Narrows a query to rows where each part of the text is in one of the
+// columns. Punctuation splits the text instead of being searched for, so
+// "Smith, (Jr)" finds "Smith, (Jr) 100%" and nothing in it can change the
+// filter. Parts are ANDed: repeated or() filters all have to hold.
+export function matching<Q extends { or(filter: string): Q }>(q: Q, text: string | undefined, columns: string[]): Q {
+  for (const part of (text ?? '').split(/[,()%_*\\]+/)) {
+    const t = like(part);
+    if (t !== '%%') q = q.or(columns.map((c) => `${c}.ilike.${t}`).join(','));
+  }
+  return q;
+}

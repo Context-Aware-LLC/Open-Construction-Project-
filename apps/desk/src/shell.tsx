@@ -53,7 +53,7 @@ function Body({ screen, id }: { screen: string; id?: string }) {
     // A record's page starts over when another is opened.
     return <DocumentPage key={`${screen} ${id}`} kind={screen} id={id} />;
   }
-  const entry = SCREENS.find((s) => s.key === screen) ?? SCREENS[0]!;
+  const entry = SCREENS.find((s) => s.key === screen || s.also?.includes(screen)) ?? SCREENS[0]!;
   return <>{entry.component({ id })}</>;
 }
 

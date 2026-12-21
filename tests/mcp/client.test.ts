@@ -11,12 +11,15 @@ import {
   customerChoices,
   jobsOf,
   createInvoiceDraft,
+  customerList,
+  customerView,
   deleteDraft,
   documentLink,
   documentPdf,
   documentView,
   editDraft,
   listDocuments,
+  removeOps,
   needsYou,
   setDelivered,
   stepDocument,
@@ -244,5 +247,73 @@ describe('the calendar', () => {
     await customer(o, 'Ruiz');
     expect((await customerChoices(ctx, '(smith,%_*')).map((c) => c.name)).toEqual(['Smith, John (Oak St)']);
     expect((await customerChoices(ctx, '')).map((c) => c.name)).toEqual(['Ruiz', 'Smith, John (Oak St)']);
+  });
+});
+
+describe('customers', () => {
+  const customerRow = async (o: Awaited<ReturnType<typeof owner>>, name: string) => (await rest(o.token, 'customers', { company_id: o.companyId, name }))[0].id as string;
+
+  it('shows what they owe and have unbilled exactly as get_customer does', async () => {
+    const o = await owner();
+    const a = await connect(o, 'look');
+    const ctx = await deskCtx(o);
+    const id = await customerRow(o, 'Henderson');
+    await customerRow(o, 'Nobody');
+    const [done, fresh] = (await rest(o.token, 'jobs', [
+      { company_id: o.companyId, customer_id: id, name: 'Kitchen', hourly_rate: 50 },
+      { company_id: o.companyId, customer_id: id, name: 'Deck', hourly_rate: 50 },
+    ])) as { id: string }[];
+    await rest(o.token, 'punches', { company_id: o.companyId, job_id: done!.id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-10T23:30:00Z', status: 'clocked-out' });
+    const draft = await createInvoiceDraft(ctx, { jobId: done!.id });
+    await stepDocument(ctx, 'invoice', draft.id, 'issue');
+    await rest(o.token, 'punches', { company_id: o.companyId, job_id: fresh!.id, start_at: '2026-12-11T16:00:00Z', end_at: '2026-12-11T18:00:00Z', status: 'clocked-out' });
+    await rest(o.token, 'expenses', { company_id: o.companyId, job_id: fresh!.id, amount: 20.25, merchant: 'Screws', spent_at: '2026-12-11T17:00:00Z' });
+
+    const theirs = await a.call('get_customer', { id });
+    const mine = await customerView(ctx, id);
+    expect(theirs.owed).toBe(375);
+    expect(mine.owed).toBe(theirs.owed);
+    expect(mine.unbilled).toBe(120.25);
+    expect(mine.unbilled).toBe(theirs.unbilled.reduce((s: number, u: { amount: number }) => s + u.amount, 0));
+    expect(mine.unpaid).toEqual([expect.objectContaining({ id: draft.id, total: 375 })]);
+    expect(mine.jobs.map((j) => j.name).sort()).toEqual(['Deck', 'Kitchen']);
+
+    const listed = (await customerList(ctx, {})).rows;
+    expect(listed.map((r) => [r.name, r.owed, r.unbilled])).toEqual([
+      ['Henderson', 375, 120.25],
+      ['Nobody', 0, 0],
+    ]);
+  });
+
+  it('finds a name with punctuation in it, and pages 50 at a time', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    await customerRow(o, 'Smith, (Jr) 100%');
+    await customerRow(o, 'Smith Sr');
+    expect((await customerList(ctx, { text: 'Smith, (Jr)' })).rows.map((r) => r.name)).toEqual(['Smith, (Jr) 100%']);
+    expect((await customerList(ctx, { text: '100%' })).rows.map((r) => r.name)).toEqual(['Smith, (Jr) 100%']);
+    expect((await customerList(ctx, { text: ',()%_*' })).rows).toHaveLength(2);
+
+    await rest(o.token, 'customers', Array.from({ length: 52 }, (_, i) => ({ company_id: o.companyId, name: `Bulk ${String(i).padStart(2, '0')}` })));
+    const first = await customerList(ctx, {});
+    expect(first.rows).toHaveLength(50);
+    expect(first.more).toBe(true);
+    const second = await customerList(ctx, { page: 1 });
+    expect(second.rows).toHaveLength(4);
+    expect(second.more).toBe(false);
+    expect(new Set([...first.rows, ...second.rows].map((r) => r.id)).size).toBe(54);
+  });
+
+  it('refuses to remove a customer with a job, and removes a new one', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const used = await customerRow(o, 'Has a job');
+    await rest(o.token, 'jobs', { company_id: o.companyId, customer_id: used, name: 'Kitchen' });
+    await expect(apply(ctx, removeOps('customers', used))).rejects.toMatchObject({ code: 'in_use' });
+    expect((await customerView(ctx, used)).name).toBe('Has a job');
+
+    const fresh = await customerRow(o, 'Brand new');
+    await apply(ctx, removeOps('customers', fresh));
+    await expect(customerView(ctx, fresh)).rejects.toMatchObject({ code: 'not_found' });
   });
 });

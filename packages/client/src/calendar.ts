@@ -2,7 +2,7 @@
 // change and cancel them. The forms speak what people type (HH:MM, empty for
 // none); the writes are the database's own rows.
 import { addDays } from '../../domain/src/index.ts';
-import { like, must, newId, Refusal, type Ctx, type Op, type Row } from './context.ts';
+import { like, matching, must, newId, Refusal, type Ctx, type Op, type Row } from './context.ts';
 
 export interface AppointmentView {
   id: string;
@@ -33,13 +33,13 @@ export interface AppointmentEdit {
   tasks: string[];
 }
 
-const COLUMNS = '*, customer:customers(id, name, phone, address), job:jobs(id, name)';
+export const APPOINTMENT_COLUMNS = '*, customer:customers(id, name, phone, address), job:jobs(id, name)';
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const hhmm = (t: unknown): string | null => (t ? String(t).slice(0, 5) : null);
 
-function viewOf(a: Row): AppointmentView {
+export function appointmentView(a: Row): AppointmentView {
   const items: { id: string; text: string; done: boolean }[] = Array.isArray(a.tasks) ? a.tasks : [];
   return {
     id: a.id,
@@ -69,7 +69,7 @@ export async function weekOf(ctx: Ctx, anyDay: string, opts: { cancelled?: boole
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   let q = ctx.db
     .from('appointments')
-    .select(COLUMNS)
+    .select(APPOINTMENT_COLUMNS)
     .eq('company_id', ctx.company.company_id)
     .gte('date', days[0])
     .lte('date', days[6])
@@ -82,7 +82,7 @@ export async function weekOf(ctx: Ctx, anyDay: string, opts: { cancelled?: boole
   // Text order would put afternoon first.
   const part = (a: Row) => (a.half === 'morning' ? 0 : 1);
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : part(a) - part(b) || (a.time ? (b.time ? (a.time < b.time ? -1 : a.time > b.time ? 1 : 0) : -1) : b.time ? 1 : 0)));
-  return { days, appointments: rows.map(viewOf) };
+  return { days, appointments: rows.map(appointmentView) };
 }
 
 export function appointmentForm(a: AppointmentView | null, day: string): AppointmentEdit {
@@ -177,10 +177,9 @@ export function cancelOps(a: AppointmentView): Op[] {
 // those whose name starts with it first.
 export async function customerChoices(ctx: Ctx, text: string): Promise<{ id: string; name: string }[]> {
   let q = ctx.db.from('customers').select('id, name').eq('company_id', ctx.company.company_id).order('name').order('id').limit(200);
-  const t = like(text);
-  if (t !== '%%') q = q.or(`name.ilike.${t},phone.ilike.${t},email.ilike.${t},address.ilike.${t}`);
+  q = matching(q, text, ['name', 'phone', 'email', 'address']);
   const rows = await must<Row[]>(q);
-  const start = t.slice(1, -1).toLowerCase();
+  const start = like(text).slice(1, -1).toLowerCase();
   const rank = (r: Row) => (String(r.name).toLowerCase().startsWith(start) ? 0 : 1);
   return rows
     .map((r, i) => ({ r, i }))

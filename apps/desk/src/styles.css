@@ -125,3 +125,7 @@ iframe.pdf { width: 100%; height: 70vh; min-height: 24rem; border: 1px solid var
   .row .actions > button { flex: 1; }
   .fields { grid-template-columns: minmax(0, 1fr); }
 }
+.photos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: .75rem; }
+.photo img { width: 100%; height: auto; border-radius: 8px; display: block; }
+.row > .grow { flex: 1 1 auto; min-width: 0; }
+.tasks { display: grid; gap: .75rem; }

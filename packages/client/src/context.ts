@@ -8,6 +8,7 @@ import { addDays, formatMoney, fromZoned, localDateKey, roundMoney, zonedIso } f
 export interface Db {
   from(table: string): any;
   rpc(fn: string, args?: Record<string, unknown>): any;
+  storage?: { from(bucket: string): { download(path: string): Promise<{ data: Blob | null; error: { message?: string } | null }> } };
   functions: { invoke(name: string, options: { body: Record<string, unknown> }): Promise<{ data: any; error: any; response?: Response }> };
 }
 

@@ -2,6 +2,11 @@
 // checked against what the agent is told.
 import { describe, expect, it } from 'vitest';
 import {
+  archiveOps,
+  jobList,
+  jobView,
+  photoBlob,
+  taskOps,
   addableWork,
   appointmentForm,
   appointmentOps,
@@ -27,7 +32,7 @@ import {
   undo,
   weekOf,
 } from '../../packages/client/src/index.ts';
-import { connect, deskCtx, owner, rest } from './helpers.ts';
+import { API, connect, deskCtx, owner, publishable, rest } from './helpers.ts';
 
 async function jobAt(token: string, companyId: string, rate: number | null = 50): Promise<string> {
   return (await rest(token, 'jobs', { company_id: companyId, name: 'Kitchen', hourly_rate: rate }))[0].id;
@@ -315,5 +320,105 @@ describe('customers', () => {
     const fresh = await customerRow(o, 'Brand new');
     await apply(ctx, removeOps('customers', fresh));
     await expect(customerView(ctx, fresh)).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('jobs', () => {
+  it('shows each task’s hours and the total exactly as get_job does', async () => {
+    const o = await owner();
+    const a = await connect(o, 'look');
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    const [demo, paint] = (await rest(o.token, 'job_tasks', [
+      { company_id: o.companyId, job_id, text: 'Demo', position: 0 },
+      { company_id: o.companyId, job_id, text: 'Paint', position: 1 },
+    ])) as { id: string }[];
+    const [p] = await rest(o.token, 'punches', { company_id: o.companyId, job_id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-10T20:30:00Z', status: 'clocked-out' });
+    await rest(o.token, 'work_marks', [
+      { company_id: o.companyId, punch_id: p.id, job_id, at: '2026-12-10T16:00:00Z', task_id: demo!.id },
+      { company_id: o.companyId, punch_id: p.id, job_id, at: '2026-12-10T18:00:00Z', task_id: paint!.id },
+    ]);
+    await rest(o.token, 'expenses', { company_id: o.companyId, job_id, amount: 12.5, merchant: 'Hardware', spent_at: '2026-12-10T17:00:00Z' });
+
+    const theirs = await a.call('get_job', { id: job_id });
+    const mine = await jobView(ctx, job_id);
+    expect(theirs.tasks.map((t: { text: string; hours: number }) => [t.text, t.hours])).toEqual([['Demo', 2], ['Paint', 2.5]]);
+    expect(mine.tasks.map((t) => [t.text, t.hours])).toEqual(theirs.tasks.map((t: { text: string; hours: number }) => [t.text, t.hours]));
+    expect(mine.totalHours).toBe(theirs.total_hours);
+    expect(mine.totalHours).toBe(4.5);
+    expect(mine.punches).toHaveLength(1);
+    expect(mine.expenses).toEqual([expect.objectContaining({ merchant: 'Hardware', amount: 12.5 })]);
+    expect(mine.unbilled).toBe(theirs.unbilled.amount);
+  });
+
+  it('lists active and archived apart, finds punctuation in names, and pages', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    await rest(o.token, 'jobs', [
+      { company_id: o.companyId, name: 'Smith, (Jr) 100%', address: '1 Main' },
+      { company_id: o.companyId, name: 'Smith Sr', address: '2 Main' },
+    ]);
+    await rest(o.token, 'jobs', { company_id: o.companyId, name: 'Old deck', status: 'archived', archived_at: '2026-12-01T00:00:00Z' });
+    expect((await jobList(ctx, { status: 'active' })).rows.map((r) => r.name).sort()).toEqual(['Smith Sr', 'Smith, (Jr) 100%']);
+    expect((await jobList(ctx, { status: 'archived' })).rows.map((r) => r.name)).toEqual(['Old deck']);
+    expect((await jobList(ctx, { text: 'Smith, (Jr)' })).rows.map((r) => r.name)).toEqual(['Smith, (Jr) 100%']);
+    expect((await jobList(ctx, { text: '100%' })).rows.map((r) => r.name)).toEqual(['Smith, (Jr) 100%']);
+    expect((await jobList(ctx, { text: '2 Main' })).rows.map((r) => r.name)).toEqual(['Smith Sr']);
+    expect((await jobList(ctx, { text: ',()%_*' })).rows).toHaveLength(3);
+  });
+
+  it('refuses to delete a job whose time is on an issued invoice, and archives it', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    await rest(o.token, 'punches', { company_id: o.companyId, job_id, start_at: '2026-12-10T16:00:00Z', end_at: '2026-12-10T20:00:00Z', status: 'clocked-out' });
+    const draft = await createInvoiceDraft(ctx, { jobId: job_id });
+    await stepDocument(ctx, 'invoice', draft.id, 'issue');
+
+    const job = await jobView(ctx, job_id);
+    expect(job.documents).toEqual([expect.objectContaining({ id: draft.id, kind: 'invoice' })]);
+    await expect(apply(ctx, removeOps('jobs', job))).rejects.toMatchObject({ code: expect.stringMatching(/^(in_use|billing_locked)$/) });
+    expect((await jobView(ctx, job_id)).status).toBe('active');
+
+    await apply(ctx, archiveOps(job, true, ctx.now));
+    const archived = await jobView(ctx, job_id);
+    expect(archived.status).toBe('archived');
+    expect((await rest(o.token, `jobs?id=eq.${job_id}`))[0].archived_at).not.toBeNull();
+    await apply(ctx, archiveOps(archived, false));
+    expect((await rest(o.token, `jobs?id=eq.${job_id}`))[0]).toMatchObject({ status: 'active', archived_at: null });
+  });
+
+  it('saves a task list in one call, keeping unchanged tasks’ ids', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    await rest(o.token, 'job_tasks', ['A', 'B', 'C'].map((text, position) => ({ company_id: o.companyId, job_id, text, position })));
+    const before = await jobView(ctx, job_id);
+    const [a, , c] = before.tasks;
+    await apply(ctx, taskOps(before, [{ ...c!, done: true }, a!, { text: 'D', done: false, categoryId: null }]));
+    const after = await jobView(ctx, job_id);
+    expect(after.tasks.map((t) => [t.text, t.done])).toEqual([['C', true], ['A', false], ['D', false]]);
+    expect(after.tasks.slice(0, 2).map((t) => t.id)).toEqual([c!.id, a!.id]);
+  });
+
+  it('downloads a job photo’s bytes', async () => {
+    const o = await owner();
+    const ctx = await deskCtx(o);
+    const job_id = await jobAt(o.token, o.companyId);
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 250]);
+    const path = `${o.companyId}/jobs/${job_id}/one.png`;
+    const res = await fetch(`${API}/storage/v1/object/company-files/${path}`, {
+      method: 'POST',
+      headers: { apikey: publishable, Authorization: `Bearer ${o.token}`, 'Content-Type': 'image/png' },
+      body: bytes,
+    });
+    expect(res.ok).toBe(true);
+    await rest(o.token, 'attachments', { company_id: o.companyId, kind: 'job_photo', job_id, storage_path: path, content_type: 'image/png' });
+
+    const [photo] = (await jobView(ctx, job_id)).photos;
+    expect(photo!.path).toBe(path);
+    const blob = await photoBlob(ctx, photo!.path);
+    expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([...bytes]);
+    await expect(photoBlob(ctx, `${o.companyId}/jobs/${job_id}/missing.png`)).rejects.toMatchObject({ code: 'not_found' });
   });
 });

@@ -1,9 +1,11 @@
 // The directory: customers to find, read, add, change and remove. The forms
 // speak what people type; the writes are the database's own rows.
-import { parseAmount, toAmountInput } from '../../domain/src/index.ts';
+import { carryFor, deriveSegments, openTaskIdsOf, parseAmount, toAmountInput, totalsByTask } from '../../domain/src/index.ts';
 import { APPOINTMENT_COLUMNS, appointmentView, type AppointmentView } from './calendar.ts';
-import { matching, money, must, newId, Refusal, today, type Company, type Ctx, type Op, type Row } from './context.ts';
-import { unbilledByJob } from './work.ts';
+import { all, matching, money, must, newId, Refusal, today, type Company, type Ctx, type Op, type Row } from './context.ts';
+import { listDocuments, type DocListItem } from './documents.ts';
+import { EXPENSE_COLUMNS, expenseView, PUNCH_VIEW_COLUMNS, punchView, workerNames, type ExpenseView, type PunchView } from './review.ts';
+import { asPunch, hoursOf, unbilledByJob } from './work.ts';
 
 export interface CustomerRow {
   id: string;
@@ -171,12 +173,247 @@ export function customerOps(c: CustomerView | null, edit: CustomerEdit, company:
 }
 
 // A record other records point at is refused as in_use, and nothing changes.
-export function removeOps(table: 'customers' | 'jobs', id: string): Op[] {
+// The "no job" bucket is never removed.
+export function removeOps(table: 'customers' | 'jobs', target: string | { id: string; system?: boolean }): Op[] {
+  const { id, system } = typeof target === 'string' ? { id: target, system: false } : target;
+  if (system) throw new Refusal('system_job', 'The “no job” bucket can’t be deleted.', 'Time clocked in with no job lands there until it is moved to a real job.');
   return [{ op: 'delete', table, ids: [id] }];
 }
+
+// Status and archived_at move together: archived has a time, active has none.
+const archiveSet = (archived: boolean, now: Date) => ({ status: archived ? 'archived' : 'active', archived_at: archived ? now.toISOString() : null });
 
 // When a customer can't be deleted, their finished jobs can leave the lists:
 // every active job archived in one save.
 export function archiveJobsOps(c: CustomerView, now: Date): Op[] {
-  return c.jobs.filter((j) => j.status === 'active').map((j) => ({ op: 'update', table: 'jobs', id: j.id, set: { status: 'archived', archived_at: now.toISOString() } }));
+  return c.jobs.filter((j) => j.status === 'active').map((j) => ({ op: 'update', table: 'jobs', id: j.id, set: archiveSet(true, now) }));
+}
+
+// ---------------------------------------------------------------------------
+// Jobs
+
+export interface JobRow {
+  id: string;
+  name: string;
+  address: string;
+  status: 'active' | 'archived';
+  customer: { id: string; name: string } | null;
+  // The job's own rate; null when it bills at the customer's or the company's.
+  rate: number | null;
+  unbilled: number;
+  // The "no job" bucket.
+  system: boolean;
+}
+
+export interface TaskView {
+  id: string;
+  text: string;
+  done: boolean;
+  categoryId: string | null;
+  hours: number;
+}
+
+export interface JobView extends JobRow {
+  autoClockIn: boolean;
+  autoClockOut: boolean;
+  documentLanguage: 'en' | 'es' | null;
+  tasks: TaskView[];
+  totalHours: number;
+  // Newest first.
+  punches: PunchView[];
+  expenses: ExpenseView[];
+  documents: DocListItem[];
+  photos: { id: string; path: string; at: string }[];
+}
+
+export interface JobEdit {
+  name: string;
+  customerId: string;
+  address: string;
+  // As typed, in the company's number format.
+  hourlyRate: string;
+  autoClockIn: boolean;
+  autoClockOut: boolean;
+  documentLanguage: '' | 'en' | 'es';
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Hours spent on each task, from the moments work switched between tasks
+// (get_job's tasks[].hours). Rows are the database's: the job's punches in
+// time order, its work marks, its tasks.
+export function hoursPerTask(ctx: Ctx, punches: Row[], marks: Row[], tasks: Row[]): Map<string, number> {
+  const byPunch = new Map<string, Row[]>();
+  for (const m of marks) byPunch.set(m.punch_id, [...(byPunch.get(m.punch_id) ?? []), m]);
+  const markLike = (ms: Row[]) => ms.map((m) => ({ id: m.id, punchId: m.punch_id, at: m.at, taskId: m.task_id, categoryId: m.category_id, createdAt: m.created_at }));
+  const marksByPunch = new Map([...byPunch].map(([k, v]) => [k, markLike(v)]));
+  const jobPunches = punches.map((p) => ({ ...asPunch(p), id: p.id, jobId: p.job_id }));
+  const openTasks = openTaskIdsOf(tasks.map((t) => ({ id: t.id, done: t.done })));
+  const perTask = new Map<string, number>();
+  for (const p of jobPunches) {
+    const segs = deriveSegments(p, marksByPunch.get(p.id) ?? [], ctx.now, carryFor(p, jobPunches, marksByPunch, openTasks, ctx.company.time_zone));
+    for (const [task, ms] of totalsByTask(segs)) perTask.set(task, (perTask.get(task) ?? 0) + ms);
+  }
+  return new Map([...perTask].map(([task, ms]) => [task, round2(ms / 3_600_000)]));
+}
+
+const jobRow = (j: Row, unbilled = 0): JobRow => ({
+  id: j.id,
+  name: j.name,
+  address: j.address ?? '',
+  status: j.status,
+  customer: j.customer ? { id: j.customer.id, name: j.customer.name } : null,
+  rate: j.hourly_rate == null ? null : Number(j.hourly_rate),
+  unbilled,
+  system: !!j.system,
+});
+
+// One page of jobs, newest first. Search text matches name or address.
+export async function jobList(ctx: Ctx, opts: { text?: string; status?: 'active' | 'archived'; page?: number }): Promise<{ rows: JobRow[]; more: boolean }> {
+  const from = (opts.page ?? 0) * PAGE;
+  let q = ctx.db
+    .from('jobs')
+    .select('*, customer:customers(id, name)')
+    .eq('company_id', ctx.company.company_id)
+    .eq('system', false)
+    .is('removed_at', null)
+    .order('created_at', { ascending: false })
+    .order('id')
+    .range(from, from + PAGE);
+  if (opts.status) q = q.eq('status', opts.status);
+  q = matching(q, opts.text, ['name', 'address']);
+  const found = await must<Row[]>(q);
+  const shown = found.slice(0, PAGE);
+  const sums = new Map<string, number>();
+  for (const u of (await Promise.all(chunks(shown.map((j) => j.id as string)).map((c) => unbilledByJob(ctx, { jobIds: c })))).flat()) sums.set(u.job_id, u.amount);
+  return { rows: shown.map((j) => jobRow(j, sums.get(j.id))), more: found.length > PAGE };
+}
+
+export async function jobView(ctx: Ctx, id: string): Promise<JobView> {
+  const cid = ctx.company.company_id;
+  const j = await must<Row | null>(ctx.db.from('jobs').select('*, customer:customers(id, name)').eq('id', id).maybeSingle());
+  if (!j || j.removed_at) throw new Refusal('not_found', 'No such job.');
+  const mine = (table: string, columns: string) => ctx.db.from(table).select(columns).eq('company_id', cid).eq('job_id', id);
+  const [tasks, punches, expenses, marks, unbilled, documents, photos, workerOf] = await Promise.all([
+    must<Row[]>(mine('job_tasks', '*').order('position').order('id')),
+    all((from, to) => mine('punches', PUNCH_VIEW_COLUMNS).order('start_at').order('id').range(from, to)),
+    all((from, to) => mine('expenses', `${EXPENSE_COLUMNS}, job:jobs(name)`).order('spent_at', { ascending: false }).order('id').range(from, to)),
+    all((from, to) => mine('work_marks', '*').order('id').range(from, to)),
+    unbilledByJob(ctx, { jobIds: [id] }),
+    listDocuments(ctx, { jobId: id }),
+    all((from, to) => mine('attachments', 'id, storage_path, created_at').eq('kind', 'job_photo').order('created_at', { ascending: false }).order('id').range(from, to)),
+    workerNames(ctx),
+  ]);
+  const hours = hoursPerTask(ctx, punches, marks, tasks);
+  return {
+    ...jobRow(j, unbilled[0]?.amount ?? 0),
+    autoClockIn: !!j.auto_clock_in,
+    autoClockOut: !!j.auto_clock_out,
+    documentLanguage: j.document_language ?? null,
+    tasks: tasks.map((t) => ({ id: t.id, text: t.text, done: t.done, categoryId: t.category_id ?? null, hours: hours.get(t.id) ?? 0 })),
+    totalHours: round2(punches.reduce((s, p) => s + hoursOf(p), 0)),
+    punches: punches.map((p) => punchView(ctx, p, workerOf)).reverse(),
+    expenses: expenses.map(expenseView),
+    documents,
+    photos: photos.map((p) => ({ id: p.id, path: p.storage_path, at: p.created_at })),
+  };
+}
+
+export function jobForm(j: JobView | null, company?: Pick<Company, 'currency'>): JobEdit {
+  return {
+    name: j?.name ?? '',
+    customerId: j?.customer?.id ?? '',
+    address: j?.address ?? '',
+    hourlyRate: j?.rate == null ? '' : toAmountInput(j.rate, company?.currency, { fixed: true }),
+    autoClockIn: j?.autoClockIn ?? true,
+    autoClockOut: j?.autoClockOut ?? true,
+    documentLanguage: j?.documentLanguage ?? '',
+  };
+}
+
+export function jobOps(j: JobView | null, edit: JobEdit, company: Company): Op[] {
+  const name = edit.name.trim();
+  if (!name) throw new Refusal('invalid', 'A job needs a name.');
+  if (j?.system && name !== j.name) throw new Refusal('system_job', 'The “no job” bucket keeps its name.', 'Move its time to a real job instead.');
+  const was = jobForm(j, company);
+  // Read only when its text changed, as for a customer. Zero is allowed: free work.
+  const rate = (): number | null => {
+    if (!edit.hourlyRate.trim()) return null;
+    const v = parseAmount(edit.hourlyRate, company.currency);
+    if (v == null) throw new Refusal('invalid', `“${edit.hourlyRate}” isn’t an hourly rate.`, 'Use a number like 45.50, not negative.');
+    return v;
+  };
+  if (!j) {
+    return [
+      {
+        op: 'insert',
+        table: 'jobs',
+        rows: [
+          {
+            id: newId(),
+            name,
+            customer_id: edit.customerId || null,
+            address: edit.address.trim(),
+            hourly_rate: rate(),
+            auto_clock_in: edit.autoClockIn,
+            auto_clock_out: edit.autoClockOut,
+            document_language: edit.documentLanguage || null,
+          },
+        ],
+      },
+    ];
+  }
+  const set: Record<string, unknown> = {};
+  if (name !== was.name) set.name = name;
+  if (edit.customerId !== was.customerId) set.customer_id = edit.customerId || null;
+  if (edit.address !== was.address) set.address = edit.address.trim();
+  if (edit.hourlyRate !== was.hourlyRate) set.hourly_rate = rate();
+  if (edit.autoClockIn !== was.autoClockIn) set.auto_clock_in = edit.autoClockIn;
+  if (edit.autoClockOut !== was.autoClockOut) set.auto_clock_out = edit.autoClockOut;
+  if (edit.documentLanguage !== was.documentLanguage) set.document_language = edit.documentLanguage || null;
+  return Object.keys(set).length ? [{ op: 'update', table: 'jobs', id: j.id, set }] : [];
+}
+
+// Archived jobs leave the lists but keep every record.
+export function archiveOps(j: JobView, archived: boolean, now = new Date()): Op[] {
+  return [{ op: 'update', table: 'jobs', id: j.id, set: archiveSet(archived, now) }];
+}
+
+// The job's whole task list as the owner left it: new rows inserted, changed
+// ones updated, missing ones deleted, positions 0..n with no gaps. Unchanged
+// tasks write nothing, so their ids and hours stay.
+export function taskOps(j: JobView, tasks: { id?: string; text: string; done: boolean; categoryId: string | null }[]): Op[] {
+  const was = new Map(j.tasks.map((t) => [t.id, t]));
+  const kept = new Set(tasks.map((t) => t.id).filter((id): id is string => !!id && was.has(id)));
+  const removed = j.tasks.filter((t) => !kept.has(t.id)).map((t) => t.id);
+  const updates: Op[] = [];
+  const inserts: Record<string, unknown>[] = [];
+  tasks.forEach((t, position) => {
+    const text = t.text.trim();
+    if (!text) throw new Refusal('invalid', 'A task needs some text.');
+    const old = t.id ? was.get(t.id) : undefined;
+    if (!old) {
+      inserts.push({ id: t.id ?? newId(), job_id: j.id, text, done: t.done, category_id: t.categoryId, position });
+      return;
+    }
+    const set: Record<string, unknown> = {};
+    if (text !== old.text) set.text = text;
+    if (t.done !== old.done) set.done = t.done;
+    if (t.categoryId !== old.categoryId) set.category_id = t.categoryId;
+    if (position !== j.tasks.findIndex((o) => o.id === old.id)) set.position = position;
+    if (Object.keys(set).length) updates.push({ op: 'update', table: 'job_tasks', id: old.id, set });
+  });
+  return [
+    ...(removed.length ? [{ op: 'delete', table: 'job_tasks', ids: removed } as Op] : []),
+    ...updates,
+    ...(inserts.length ? [{ op: 'insert', table: 'job_tasks', rows: inserts } as Op] : []),
+  ];
+}
+
+// A photo's bytes, downloaded with the caller's own session.
+export async function photoBlob(ctx: Ctx, path: string): Promise<Blob> {
+  if (!ctx.db.storage) throw new Refusal('unavailable', 'This connection can’t load photos.');
+  const { data, error } = await ctx.db.storage.from('company-files').download(path);
+  if (error || !data) throw new Refusal('not_found', 'That photo is missing from storage.', error?.message);
+  return data;
 }

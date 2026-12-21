@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { customerForm, customerOps, like, matching, removeOps, Refusal, type Company, type CustomerEdit, type CustomerView } from '../src/index.ts';
+import { archiveOps, customerForm, customerOps, jobForm, jobOps, like, matching, removeOps, Refusal, taskOps, type Company, type CustomerEdit, type CustomerView, type JobEdit, type JobView } from '../src/index.ts';
 
 const company = (currency: string): Company => ({ company_id: 'c', name: 'Test Co', currency, time_zone: 'America/Los_Angeles', level: 'money', connection_id: null });
 const USD = company('USD');
@@ -115,5 +115,103 @@ describe('search text', () => {
     const t = like('a,b)(%_*');
     expect(t.slice(1, -1)).not.toMatch(/[,()%_*]/);
     expect(t.startsWith('%') && t.endsWith('%')).toBe(true);
+  });
+});
+
+describe('jobs', () => {
+  const job = (over: Partial<JobView> = {}): JobView => ({
+    id: 'j1',
+    name: 'Kitchen',
+    address: '12 Oak St',
+    status: 'active',
+    customer: { id: 'c1', name: 'Henderson' },
+    rate: 60,
+    unbilled: 0,
+    system: false,
+    autoClockIn: true,
+    autoClockOut: true,
+    documentLanguage: null,
+    tasks: [
+      { id: 't1', text: 'Demo', done: false, categoryId: null, hours: 1 },
+      { id: 't2', text: 'Paint', done: false, categoryId: null, hours: 0 },
+      { id: 't3', text: 'Trim', done: true, categoryId: 'k1', hours: 2 },
+    ],
+    totalHours: 3,
+    punches: [],
+    expenses: [],
+    documents: [],
+    photos: [],
+    ...over,
+  });
+  const blankJob = (): JobEdit => jobForm(null);
+
+  it('needs a name', () => {
+    expect(() => jobOps(null, { ...blankJob(), name: ' ' }, USD)).toThrow(Refusal);
+    const [op] = jobOps(null, { ...blankJob(), name: ' Deck ', customerId: 'c1', address: ' 9 Elm ' }, USD);
+    expect(op).toMatchObject({ op: 'insert', table: 'jobs' });
+    expect((op as { rows: Record<string, unknown>[] }).rows[0]).toMatchObject({ name: 'Deck', customer_id: 'c1', address: '9 Elm', hourly_rate: null, auto_clock_in: true, document_language: null });
+  });
+
+  it('allows a rate of zero and refuses a negative one', () => {
+    const rate = (hourlyRate: string) => (jobOps(null, { ...blankJob(), name: 'Free', hourlyRate }, USD)[0] as { rows: Record<string, unknown>[] }).rows[0]!.hourly_rate;
+    expect(rate('0')).toBe(0);
+    expect(rate('45.50')).toBe(45.5);
+    expect(() => rate('-1')).toThrow(Refusal);
+    const j = job();
+    expect(() => jobOps(j, { ...jobForm(j, USD), hourlyRate: '-5' }, USD)).toThrow(Refusal);
+  });
+
+  it('writes only what changed, and nothing when nothing did', () => {
+    const j = job();
+    expect(jobOps(j, jobForm(j, USD), USD)).toEqual([]);
+    expect(jobOps(j, { ...jobForm(j, USD), address: '14 Oak St', autoClockOut: false, customerId: '' }, USD)).toEqual([
+      { op: 'update', table: 'jobs', id: 'j1', set: { address: '14 Oak St', auto_clock_out: false, customer_id: null } },
+    ]);
+  });
+
+  it('keeps the "no job" bucket’s name, and never removes it', () => {
+    const bucket = job({ id: 'j0', name: 'No job', system: true });
+    expect(() => jobOps(bucket, { ...jobForm(bucket, USD), name: 'Other' }, USD)).toThrow(Refusal);
+    expect(() => removeOps('jobs', bucket)).toThrow(Refusal);
+    expect(removeOps('jobs', job())).toEqual([{ op: 'delete', table: 'jobs', ids: ['j1'] }]);
+  });
+
+  it('archives and un-archives with the time together', () => {
+    const now = new Date('2026-12-20T10:00:00Z');
+    expect(archiveOps(job(), true, now)).toEqual([{ op: 'update', table: 'jobs', id: 'j1', set: { status: 'archived', archived_at: '2026-12-20T10:00:00.000Z' } }]);
+    expect(archiveOps(job({ status: 'archived' }), false, now)).toEqual([{ op: 'update', table: 'jobs', id: 'j1', set: { status: 'active', archived_at: null } }]);
+  });
+
+  describe('task lists', () => {
+    const same = (j: JobView) => j.tasks.map((t) => ({ id: t.id, text: t.text, done: t.done, categoryId: t.categoryId }));
+
+    it('writes nothing for an unchanged list', () => {
+      const j = job();
+      expect(taskOps(j, same(j))).toEqual([]);
+    });
+
+    it('keeps the ids of unchanged tasks, deletes removed ones and renumbers without gaps', () => {
+      const j = job();
+      const [t1, , t3] = same(j);
+      const ops = taskOps(j, [t1!, t3!, { text: ' Sweep ', done: false, categoryId: null }]);
+      expect(ops[0]).toEqual({ op: 'delete', table: 'job_tasks', ids: ['t2'] });
+      expect(ops[1]).toEqual({ op: 'update', table: 'job_tasks', id: 't3', set: { position: 1 } });
+      expect(ops[2]).toMatchObject({ op: 'insert', table: 'job_tasks' });
+      expect((ops[2] as { rows: Record<string, unknown>[] }).rows).toEqual([{ id: expect.any(String), job_id: 'j1', text: 'Sweep', done: false, category_id: null, position: 2 }]);
+      expect(ops).toHaveLength(3);
+    });
+
+    it('updates a renamed or ticked task only', () => {
+      const j = job();
+      const [t1, t2, t3] = same(j);
+      expect(taskOps(j, [{ ...t1!, text: 'Demolition' }, { ...t2!, done: true }, t3!])).toEqual([
+        { op: 'update', table: 'job_tasks', id: 't1', set: { text: 'Demolition' } },
+        { op: 'update', table: 'job_tasks', id: 't2', set: { done: true } },
+      ]);
+    });
+
+    it('refuses a task with no text', () => {
+      expect(() => taskOps(job(), [{ text: ' ', done: false, categoryId: null }])).toThrow(Refusal);
+    });
   });
 });

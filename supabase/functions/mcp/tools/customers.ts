@@ -1,9 +1,8 @@
 // Customers, jobs, job tasks and work categories.
 import { z } from 'npm:zod@^4.3.6';
-import { carryFor, deriveSegments, openTaskIdsOf, totalsByTask } from '../../../../packages/domain/src/index.ts';
 import { apply, id, like, local, money, must, page, paged, range, today, ToolError, type Row } from '../context.ts';
 import { tool } from '../tool.ts';
-import { asPunch, hoursOf, PUNCH_COLUMNS, unbilledByJob } from '../../../../packages/client/src/index.ts';
+import { hoursOf, hoursPerTask, PUNCH_COLUMNS, unbilledByJob } from '../../../../packages/client/src/index.ts';
 
 const customerFields = {
   name: z.string().min(1).max(200),
@@ -184,23 +183,11 @@ export const customerTools = [
         must<Row[]>(ctx.db.from('work_marks').select('*').eq('job_id', jobId)),
         unbilledByJob(ctx, { jobIds: [jobId] }),
       ]);
-      // Hours per task, from the moments work switched between tasks.
-      const byPunch = new Map<string, Row[]>();
-      for (const m of marks) byPunch.set(m.punch_id, [...(byPunch.get(m.punch_id) ?? []), m]);
-      const markLike = (ms: Row[]) => ms.map((m) => ({ id: m.id, punchId: m.punch_id, at: m.at, taskId: m.task_id, categoryId: m.category_id, createdAt: m.created_at }));
-      const marksByPunch = new Map([...byPunch].map(([k, v]) => [k, markLike(v)]));
-      const jobPunches = punches.map((p) => ({ ...asPunch(p), id: p.id, jobId: p.job_id }));
-      const openTasks = openTaskIdsOf(tasks.map((t) => ({ id: t.id, done: t.done })));
-      const perTask = new Map<string, number>();
-      for (const p of jobPunches) {
-        const segs = deriveSegments(p, marksByPunch.get(p.id) ?? [], ctx.now, carryFor(p, jobPunches, marksByPunch, openTasks, ctx.company.time_zone));
-        for (const [task, ms] of totalsByTask(segs)) perTask.set(task, (perTask.get(task) ?? 0) + ms);
-      }
-      const hours = (ms: number | undefined) => Math.round(((ms ?? 0) / 3_600_000) * 100) / 100;
+      const perTask = hoursPerTask(ctx, punches, marks, tasks);
       return {
         ...jobOut(j),
         customer: j.customer,
-        tasks: tasks.map((t) => ({ id: t.id, text: t.text, done: t.done, category_id: t.category_id, hours: hours(perTask.get(t.id)) })),
+        tasks: tasks.map((t) => ({ id: t.id, text: t.text, done: t.done, category_id: t.category_id, hours: perTask.get(t.id) ?? 0 })),
         total_hours: Math.round(punches.reduce((s, p) => s + hoursOf(p), 0) * 100) / 100,
         recent_time: punches.slice(-10).map((p) => ({ id: p.id, start: local(ctx, p.start_at), end: local(ctx, p.end_at), hours: hoursOf(p), billing: p.billing_status })),
         unbilled: unbilled[0] ?? null,

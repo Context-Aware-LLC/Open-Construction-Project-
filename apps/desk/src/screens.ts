@@ -5,6 +5,8 @@ import { CalendarPage } from './calendar/CalendarPage.tsx';
 import { CustomerPage } from './customers/CustomerPage.tsx';
 import { CustomersPage } from './customers/CustomersPage.tsx';
 import { DocumentsPage } from './billing/DocumentsPage.tsx';
+import { JobPage } from './jobs/JobPage.tsx';
+import { JobsPage } from './jobs/JobsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 
 export interface Screen {
@@ -19,5 +21,6 @@ export const SCREENS: Screen[] = [
   { key: 'review', label: 'Review', component: () => createElement(ReviewPage) },
   { key: 'calendar', label: 'Calendar', component: () => createElement(CalendarPage) },
   { key: 'customers', label: 'Customers', also: ['customer'], component: ({ id }) => (id ? createElement(CustomerPage, { key: id, id }) : createElement(CustomersPage)) },
+  { key: 'jobs', label: 'Jobs', also: ['job'], component: ({ id }) => (id ? createElement(JobPage, { key: id, id }) : createElement(JobsPage)) },
   { key: 'documents', label: 'Invoices and reports', also: ['invoice', 'report'], component: () => createElement(DocumentsPage) },
 ];

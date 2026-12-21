@@ -51,20 +51,20 @@ export type NeedsItem =
 
 // Named one by one, not '*', so a server without time_ok_at says so instead
 // of quietly leaving it out.
-const COLUMNS =
+export const PUNCH_VIEW_COLUMNS =
   'id, job_id, user_id, start_at, end_at, notes, billing_status, time_ok_at, breaks(id, start_at, end_at, note), job:jobs(id, name, system, customer:customers(name))';
 
 const rowsOf = (ctx: Ctx, table: string, columns: string) => ctx.db.from(table).select(columns).eq('company_id', ctx.company.company_id);
 
 // Who each punch belongs to, or null for everyone when there is one member.
-async function workerNames(ctx: Ctx): Promise<(userId: string) => string | null> {
+export async function workerNames(ctx: Ctx): Promise<(userId: string) => string | null> {
   const members = await must<Row[]>(rowsOf(ctx, 'memberships', 'user_id, display_name'));
   if (members.length < 2) return () => null;
   const names = new Map(members.map((m) => [m.user_id, m.display_name]));
   return (userId) => names.get(userId) || 'Unnamed worker';
 }
 
-function punchView(ctx: Ctx, p: Row, workerOf: (userId: string) => string | null): PunchView {
+export function punchView(ctx: Ctx, p: Row, workerOf: (userId: string) => string | null): PunchView {
   return {
     id: p.id,
     jobId: p.job_id,
@@ -83,9 +83,9 @@ function punchView(ctx: Ctx, p: Row, workerOf: (userId: string) => string | null
   };
 }
 
-const EXPENSE_COLUMNS = 'id, job_id, amount, merchant, description, spent_at, billing_status, receipt_path';
+export const EXPENSE_COLUMNS = 'id, job_id, amount, merchant, description, spent_at, billing_status, receipt_path';
 
-function expenseView(e: Row): ExpenseView {
+export function expenseView(e: Row): ExpenseView {
   return {
     id: e.id,
     jobId: e.job_id,
@@ -118,7 +118,7 @@ export async function needsYou(ctx: Ctx): Promise<NeedsItem[]> {
       rowsOf(ctx, DOC_TABLES[k].table, columns).eq('status', DOC_TABLES[k].issued).is('delivered_at', null).order('issued_at').order('id').range(from, to)
     );
   const [punches, strays, attention, work, workerOf, unsentInvoices, unsentReports] = await Promise.all([
-    all((from, to) => rowsOf(ctx, 'punches', COLUMNS).eq('billing_status', 'unbilled').order('start_at').order('id').range(from, to)),
+    all((from, to) => rowsOf(ctx, 'punches', PUNCH_VIEW_COLUMNS).eq('billing_status', 'unbilled').order('start_at').order('id').range(from, to)),
     all((from, to) =>
       rowsOf(ctx, 'expenses', `${EXPENSE_COLUMNS}, job:jobs!inner(name, system)`).eq('billing_status', 'unbilled').eq('job.system', true).order('spent_at').order('id').range(from, to)
     ),
@@ -194,7 +194,7 @@ export async function dayWork(
   const within = (table: string, columns: string, at: string) =>
     all((from, to) => rowsOf(ctx, table, columns).gte(at, start).lt(at, end).order(at).order('id').range(from, to));
   const [punchRows, expenseRows, workerOf] = await Promise.all([
-    within('punches', COLUMNS, 'start_at'),
+    within('punches', PUNCH_VIEW_COLUMNS, 'start_at'),
     within('expenses', `${EXPENSE_COLUMNS}, job:jobs(name)`, 'spent_at'),
     workerNames(ctx),
   ]);

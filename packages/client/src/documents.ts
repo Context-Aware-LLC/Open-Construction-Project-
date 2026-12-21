@@ -47,15 +47,27 @@ export interface DocListItem {
   overdue: boolean;
 }
 
-// Both kinds, newest first.
-export async function listDocuments(ctx: Ctx, filter: { state?: DocState } = {}): Promise<DocListItem[]> {
+// Both kinds, newest first. With a job: the invoices for it and the reports
+// with a line on it.
+export async function listDocuments(ctx: Ctx, filter: { state?: DocState; jobId?: string } = {}): Promise<DocListItem[]> {
   const cid = ctx.company.company_id;
-  const of = (k: Kind, columns: string) =>
-    all((from, to) => {
-      let q = ctx.db.from(DOC_TABLES[k].table).select(columns).eq('company_id', cid);
-      if (filter.state) q = q.eq('status', statusOf(k, filter.state));
-      return q.order('created_at', { ascending: false }).order('id').range(from, to);
-    });
+  const { jobId } = filter;
+  const reportIds = jobId
+    ? [...new Set((await all((from, to) => ctx.db.from('work_report_lines').select('report_id').eq('company_id', cid).eq('job_id', jobId).order('id').range(from, to))).map((r) => r.report_id as string))]
+    : [];
+  const query = (k: Kind, columns: string) => {
+    let q = ctx.db.from(DOC_TABLES[k].table).select(columns).eq('company_id', cid);
+    if (filter.state) q = q.eq('status', statusOf(k, filter.state));
+    return q;
+  };
+  const of = async (k: Kind, columns: string): Promise<Row[]> => {
+    if (jobId && k === 'report') {
+      // Ids travel in the address, so a hundred at a time.
+      const parts = Array.from({ length: Math.ceil(reportIds.length / 100) }, (_, i) => reportIds.slice(i * 100, (i + 1) * 100));
+      return (await Promise.all(parts.map((ids) => must<Row[]>(query(k, columns).in('id', ids))))).flat();
+    }
+    return all((from, to) => (jobId ? query(k, columns).eq('job_id', jobId) : query(k, columns)).order('created_at', { ascending: false }).order('id').range(from, to));
+  };
   const [invoices, reports] = await Promise.all([
     of('invoice', 'id, number, status, total, due_date, created_at, issued_at, paid_at, delivered_at, job:jobs(name, customer:customers(name))'),
     of('report', 'id, status, total, created_at, issued_at, paid_at, delivered_at, period_start, period_end'),

@@ -44,7 +44,7 @@ export function DayWork({ day, title }: { day: string; title: string }) {
   );
 }
 
-interface RowProps {
+export interface RowProps {
   id: string;
   open: boolean;
   onOpen: () => void;
@@ -80,7 +80,7 @@ function WorkRow({
   );
 }
 
-function PunchRow({ punch, ...row }: RowProps & { punch: PunchView }) {
+export function PunchRow({ punch, ...row }: RowProps & { punch: PunchView }) {
   const tz = useCtx()().company.time_zone;
   return (
     <WorkRow {...row} name={`${punch.jobName}, ${clock(punch.startAt, tz)}`} billing={punch.billing} editor={<PunchEditor punch={punch} onClose={row.onClose} />}>
@@ -93,7 +93,7 @@ function PunchRow({ punch, ...row }: RowProps & { punch: PunchView }) {
   );
 }
 
-function ExpenseRow({ expense, ...row }: RowProps & { expense: ExpenseView }) {
+export function ExpenseRow({ expense, ...row }: RowProps & { expense: ExpenseView }) {
   const ctx = useCtx();
   const name = expense.merchant ?? expense.description ?? 'Expense';
   return (

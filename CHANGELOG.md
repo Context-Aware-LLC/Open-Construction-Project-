@@ -2,6 +2,23 @@
 
 All notable changes, newest first. Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2026-12-21]
+
+### Added
+- The rest of the web desk, all in the menu and usable on a phone or by keyboard:
+  - **Calendar:** a week view where you book, move and cancel visits.
+  - **Customers and jobs:** search, open, edit, archive, and delete when nothing depends on them. A record that is still in use says why and offers Archive.
+  - **Time and Expenses:** find and fix punches and receipts by date range, with totals and the receipt photo.
+  - **Activity:** everything your agents and the app changed, filtered by who did it, with undo.
+  - **Agents:** see each connected agent, change what it may do, or disconnect it.
+  - **Settings:** business details, rates, tax, terms, payment methods and appearance.
+  - **Connect a phone:** a one-time code and QR code, good for an hour.
+  - **Export:** download all your books and files as one zip. It restarts if the books change while it runs, and names any file it can't find.
+- The agents page now lives in the desk. The old `/connections` address takes you there.
+
+### Fixed
+- The export tool no longer crashes on startup under Node 24.
+
 ## [2026-12-20]
 
 ### Added
